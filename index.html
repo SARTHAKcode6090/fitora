@@ -13,38 +13,72 @@
       position: relative;
       display: flex;
       align-items: center;
+      width: 100%;
     }
     .password-input-wrap input {
       width: 100%;
-      padding-right: 44px;
+      padding-right: 48px !important;
     }
     .eye-toggle-btn {
       position: absolute;
-      right: 10px;
+      right: 8px;
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 10;
+      width: 34px;
+      height: 34px;
       background: transparent;
       border: none;
+      border-radius: 8px;
       cursor: pointer;
-      padding: 4px;
       display: flex;
       align-items: center;
       justify-content: center;
       color: #94a3b8;
-      font-size: 16px;
-      line-height: 1;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
     }
-    .eye-toggle-btn:hover {
+    .eye-toggle-btn:hover,
+    .eye-toggle-btn:active {
       color: #f8fafc;
+      background: rgba(148, 163, 184, 0.14);
     }
-    .password-rules-hint {
-      font-size: 12px;
+    .eye-toggle-btn svg {
+      width: 20px;
+      height: 20px;
+      pointer-events: none;
+    }
+
+    /* Interactive Checklist Box */
+    .pwd-checklist {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(15, 23, 42, 0.55);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .pwd-check-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
       color: #94a3b8;
-      margin-top: 6px;
-      line-height: 1.45;
+      transition: color 0.2s ease;
     }
-    .password-rules-hint span.valid {
-      color: #22c55e;
+    .pwd-check-item .check-icon {
+      font-size: 14px;
+      width: 18px;
+      text-align: center;
+      flex-shrink: 0;
+    }
+    .pwd-check-item.met {
+      color: #4ade80;
       font-weight: 600;
     }
+
     .auth-row-between {
       display: flex;
       align-items: center;
@@ -114,12 +148,35 @@
           <label for="password">Password</label>
           <div class="password-input-wrap">
             <input type="password" id="password" placeholder="••••••••" autocomplete="current-password" required />
-            <button type="button" class="eye-toggle-btn" id="toggle-password-eye" aria-label="Show password" title="Show password">
-              👁️
+            <button
+              type="button"
+              class="eye-toggle-btn"
+              id="toggle-password-eye"
+              onclick="togglePwdVisibility('password', this)"
+              aria-label="Show password"
+              title="Show password"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                <circle cx="12" cy="12" r="3"></circle>
+              </svg>
             </button>
           </div>
-          <div id="password-rules-box" class="password-rules-hint" style="display: none;">
-            Must include: <span id="rule-len">8+ chars</span> • <span id="rule-cap">1 capital</span> • <span id="rule-spec">1 special</span>
+
+          <!-- Live Checklist (Shown on Create Account) -->
+          <div id="password-checklist-box" class="pwd-checklist" style="display: none;">
+            <div class="pwd-check-item" id="chk-len">
+              <span class="check-icon">☐</span>
+              <span>At least 8 characters</span>
+            </div>
+            <div class="pwd-check-item" id="chk-cap">
+              <span class="check-icon">☐</span>
+              <span>At least 1 capital letter (A–Z)</span>
+            </div>
+            <div class="pwd-check-item" id="chk-spec">
+              <span class="check-icon">☐</span>
+              <span>At least 1 special character (!@#$%...)</span>
+            </div>
           </div>
         </div>
 
@@ -134,7 +191,7 @@
         <button type="submit" class="btn" id="auth-btn">Login</button>
       </form>
 
-      <!-- Forgot Password Form (Hidden by Default) -->
+      <!-- Forgot Password Form -->
       <form id="forgot-form" style="display: none;">
         <div class="form-group">
           <label for="reset-email">Registered Email Address</label>
@@ -145,12 +202,35 @@
           <label for="reset-new-password">New Password</label>
           <div class="password-input-wrap">
             <input type="password" id="reset-new-password" placeholder="••••••••" autocomplete="new-password" required />
-            <button type="button" class="eye-toggle-btn" id="toggle-reset-eye" aria-label="Show password" title="Show password">
-              👁️
+            <button
+              type="button"
+              class="eye-toggle-btn"
+              id="toggle-reset-eye"
+              onclick="togglePwdVisibility('reset-new-password', this)"
+              aria-label="Show password"
+              title="Show password"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                <circle cx="12" cy="12" r="3"></circle>
+              </svg>
             </button>
           </div>
-          <div class="password-rules-hint">
-            Must include: <span id="reset-rule-len">8+ chars</span> • <span id="reset-rule-cap">1 capital</span> • <span id="reset-rule-spec">1 special</span>
+
+          <!-- Live Checklist (Always Shown on Forgot Password) -->
+          <div class="pwd-checklist">
+            <div class="pwd-check-item" id="reset-chk-len">
+              <span class="check-icon">☐</span>
+              <span>At least 8 characters</span>
+            </div>
+            <div class="pwd-check-item" id="reset-chk-cap">
+              <span class="check-icon">☐</span>
+              <span>At least 1 capital letter (A–Z)</span>
+            </div>
+            <div class="pwd-check-item" id="reset-chk-spec">
+              <span class="check-icon">☐</span>
+              <span>At least 1 special character (!@#$%...)</span>
+            </div>
           </div>
         </div>
 
@@ -167,6 +247,22 @@
     </div>
   </div>
 
-  <script src="app.js"></script>
+  <script>
+    const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
+    const EYE_OFF_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>';
+
+    function togglePwdVisibility(inputId, btnEl) {
+      const inp = document.getElementById(inputId);
+      if (!inp) return;
+      const show = inp.type === "password";
+      inp.type = show ? "text" : "password";
+      if (btnEl) {
+        btnEl.innerHTML = show ? EYE_OFF_SVG : EYE_OPEN_SVG;
+        btnEl.setAttribute("aria-label", show ? "Hide password" : "Show password");
+        btnEl.setAttribute("title", show ? "Hide password" : "Show password");
+      }
+    }
+  </script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>

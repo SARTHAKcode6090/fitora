@@ -169,7 +169,7 @@ function isStrongPassword(pwd) {
 // ==========================================
 const authForm = document.getElementById("auth-form");
 if (authForm) {
-  // 1) Pre-logged-in auto-redirect
+  // Pre-logged-in auto-redirect
   const activeUser = getLoggedInUser();
   if (activeUser) {
     const users = getAllUsers();
@@ -194,10 +194,10 @@ if (authForm) {
 
   const passwordInput = document.getElementById("password");
   const eyeBtn = document.getElementById("toggle-password-eye");
-  const rulesBox = document.getElementById("password-rules-box");
-  const ruleLen = document.getElementById("rule-len");
-  const ruleCap = document.getElementById("rule-cap");
-  const ruleSpec = document.getElementById("rule-spec");
+  const checklistBox = document.getElementById("password-checklist-box");
+  const chkLen = document.getElementById("chk-len");
+  const chkCap = document.getElementById("chk-cap");
+  const chkSpec = document.getElementById("chk-spec");
 
   const forgotBtn = document.getElementById("forgot-password-btn");
   const forgotForm = document.getElementById("forgot-form");
@@ -205,9 +205,9 @@ if (authForm) {
   const resetEmailInput = document.getElementById("reset-email");
   const resetPasswordInput = document.getElementById("reset-new-password");
   const resetEyeBtn = document.getElementById("toggle-reset-eye");
-  const resetRuleLen = document.getElementById("reset-rule-len");
-  const resetRuleCap = document.getElementById("reset-rule-cap");
-  const resetRuleSpec = document.getElementById("reset-rule-spec");
+  const resetChkLen = document.getElementById("reset-chk-len");
+  const resetChkCap = document.getElementById("reset-chk-cap");
+  const resetChkSpec = document.getElementById("reset-chk-spec");
 
   function clearMessages() {
     errorEl.style.display = "none";
@@ -226,36 +226,38 @@ if (authForm) {
     successEl.style.display = "block";
   }
 
-  // 2) Eye button toggles (•••• <-> plain text)
-  function wireEyeToggle(inputEl, buttonEl) {
-    if (!inputEl || !buttonEl) return;
-    buttonEl.addEventListener("click", () => {
-      const hidden = inputEl.type === "password";
-      inputEl.type = hidden ? "text" : "password";
-      buttonEl.textContent = hidden ? "🙈" : "👁️";
-      buttonEl.setAttribute("aria-label", hidden ? "Hide password" : "Show password");
-      buttonEl.setAttribute("title", hidden ? "Hide password" : "Show password");
-    });
+  function setCheckItemState(itemEl, isMet) {
+    if (!itemEl) return;
+    itemEl.classList.toggle("met", isMet);
+    const iconEl = itemEl.querySelector(".check-icon");
+    if (iconEl) iconEl.textContent = isMet ? "✅" : "☐";
   }
 
-  wireEyeToggle(passwordInput, eyeBtn);
-  wireEyeToggle(resetPasswordInput, resetEyeBtn);
-
-  function updateRuleHighlights(pwd, lenEl, capEl, specEl) {
+  function updateChecklist(pwd, lenEl, capEl, specEl) {
     const r = checkPasswordRules(pwd);
-    lenEl.classList.toggle("valid", r.hasLen);
-    capEl.classList.toggle("valid", r.hasCap);
-    specEl.classList.toggle("valid", r.hasSpec);
+    setCheckItemState(lenEl, r.hasLen);
+    setCheckItemState(capEl, r.hasCap);
+    setCheckItemState(specEl, r.hasSpec);
+  }
+
+  function resetEyeIcon(inputEl, btnEl) {
+    if (!inputEl) return;
+    inputEl.type = "password";
+    if (btnEl && typeof EYE_OPEN_SVG !== "undefined") {
+      btnEl.innerHTML = EYE_OPEN_SVG;
+      btnEl.setAttribute("aria-label", "Show password");
+      btnEl.setAttribute("title", "Show password");
+    }
   }
 
   passwordInput.addEventListener("input", () => {
     if (isSignUp) {
-      updateRuleHighlights(passwordInput.value, ruleLen, ruleCap, ruleSpec);
+      updateChecklist(passwordInput.value, chkLen, chkCap, chkSpec);
     }
   });
 
   resetPasswordInput.addEventListener("input", () => {
-    updateRuleHighlights(resetPasswordInput.value, resetRuleLen, resetRuleCap, resetRuleSpec);
+    updateChecklist(resetPasswordInput.value, resetChkLen, resetChkCap, resetChkSpec);
   });
 
   // Switch between Login and Sign Up
@@ -263,9 +265,8 @@ if (authForm) {
     isSignUp = !isSignUp;
     clearMessages();
     passwordInput.value = "";
-    passwordInput.type = "password";
-    eyeBtn.textContent = "👁️";
-    updateRuleHighlights("", ruleLen, ruleCap, ruleSpec);
+    resetEyeIcon(passwordInput, eyeBtn);
+    updateChecklist("", chkLen, chkCap, chkSpec);
 
     if (isSignUp) {
       titleEl.textContent = "Join Fitora";
@@ -273,7 +274,7 @@ if (authForm) {
       btnEl.textContent = "Create Fitora Account";
       toggleEl.textContent = "Already have a Fitora account? Login";
       passwordInput.setAttribute("autocomplete", "new-password");
-      rulesBox.style.display = "block";
+      checklistBox.style.display = "flex";
       forgotBtn.style.display = "none";
     } else {
       titleEl.textContent = "Welcome Back to Fitora";
@@ -281,24 +282,23 @@ if (authForm) {
       btnEl.textContent = "Login";
       toggleEl.textContent = "New to Fitora? Create an account";
       passwordInput.setAttribute("autocomplete", "current-password");
-      rulesBox.style.display = "none";
+      checklistBox.style.display = "none";
       forgotBtn.style.display = "inline-block";
     }
   });
 
-  // 3) Forgot Password view
+  // Forgot Password view
   forgotBtn.addEventListener("click", () => {
     clearMessages();
     authForm.style.display = "none";
     toggleWrapEl.style.display = "none";
     forgotForm.style.display = "block";
     titleEl.textContent = "Reset Password";
-    subtitleEl.textContent = "Enter your registered email and choose a strong new password.";
+    subtitleEl.textContent = "Enter your registered email and meet all checklist items below.";
     resetEmailInput.value = document.getElementById("email").value.trim();
     resetPasswordInput.value = "";
-    resetPasswordInput.type = "password";
-    resetEyeBtn.textContent = "👁️";
-    updateRuleHighlights("", resetRuleLen, resetRuleCap, resetRuleSpec);
+    resetEyeIcon(resetPasswordInput, resetEyeBtn);
+    updateChecklist("", resetChkLen, resetChkCap, resetChkSpec);
   });
 
   backToLoginBtn.addEventListener("click", () => {
@@ -311,7 +311,7 @@ if (authForm) {
     subtitleEl.textContent = "Sign in to FitoraFit and continue your cycle.";
     btnEl.textContent = "Login";
     toggleEl.textContent = "New to Fitora? Create an account";
-    rulesBox.style.display = "none";
+    checklistBox.style.display = "none";
     forgotBtn.style.display = "inline-block";
   });
 
@@ -328,7 +328,7 @@ if (authForm) {
     }
 
     if (!isStrongPassword(newPwd)) {
-      showError("New password must be at least 8 characters and include 1 capital letter and 1 special character.");
+      showError("Please complete all 3 password checklist requirements before resetting.");
       return;
     }
 
@@ -342,7 +342,7 @@ if (authForm) {
     }, 600);
   });
 
-  // 4) Main Login / Sign-Up Submit
+  // Main Login / Sign-Up Submit
   authForm.addEventListener("submit", (e) => {
     e.preventDefault();
     clearMessages();
@@ -352,15 +352,13 @@ if (authForm) {
     const users = getAllUsers();
 
     if (isSignUp) {
-      // Prevent duplicate account with same email
       if (users[email]) {
         showError("Already an account exists with this email. Please login or use Forgot password.");
         return;
       }
 
-      // Enforce 8+ chars, 1 uppercase, 1 special char
       if (!isStrongPassword(password)) {
-        showError("Password must be at least 8 characters long with at least 1 capital letter and 1 special character.");
+        showError("Please complete all 3 password checklist requirements.");
         return;
       }
 
