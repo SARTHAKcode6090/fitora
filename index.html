@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fitora — FitoraFit • Steady, Patient Progress</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="cover-body">
+  <div class="cover-layout">
+    <!-- Left: Motivating & Progressive Hero Section -->
+    <div class="cover-hero">
+      <span class="cover-badge">🌿 Fitora • FitoraFit • Official App</span>
+      <h1 class="cover-title">Steady Reps.<br /><span>Patient Progress.</span></h1>
+
+      <blockquote class="cover-quote">
+        “You do not have to be extreme every day—just patient enough to show up, adjust, and beat yesterday’s rhythm.”
+      </blockquote>
+
+      <p class="cover-sub">
+        Welcome to <strong>Fitora</strong> (<strong>FitoraFit</strong>). Track daily calories, protein,
+        water, steps, treadmill scans, weekly/monthly plans, and friendly progress comparisons built for
+        lasting change.
+      </p>
+
+      <div class="cover-pills">
+        <span class="cover-pill">🥗 Smart Food & Macros</span>
+        <span class="cover-pill">🏃 Treadmill + Auto Steps</span>
+        <span class="cover-pill">🏋️ Weight-Based Packs</span>
+        <span class="cover-pill">📅 Weekly & Monthly Cycle</span>
+      </div>
+
+      <div class="cover-owner-note">
+        Fitora • FitoraFit — Personal Fitness Platform by Sarthak Panda
+      </div>
+    </div>
+
+    <!-- Right: Frosted Glass Login / Sign Up Card -->
+    <div class="auth-glass-card">
+      <h2 id="auth-title">Welcome Back to Fitora</h2>
+      <p class="plan-note" id="auth-subtitle">Sign in to FitoraFit and continue your cycle.</p>
+
+      <div id="auth-error" class="error-msg"></div>
+
+      <form id="auth-form">
+        <div class="form-group">
+          <label for="email">Email Address</label>
+          <input type="email" id="email" placeholder="you@fitorafit.in" required />
+        </div>
+
+        <div class="form-group">
+          <label for="password">Password</label>
+          <input type="password" id="password" placeholder="Enter your password" required />
+        </div>
+
+        <div class="checkbox-row">
+          <input type="checkbox" id="remember-me" checked />
+          <label for="remember-me" style="margin: 0; font-weight: 500;">Keep me signed in</label>
+        </div>
+
+        <button type="submit" class="btn" id="auth-btn">Login</button>
+      </form>
+
+      <div style="text-align: center; margin-top: 14px;">
+        <button type="button" class="link-btn" id="toggle-auth">New to Fitora? Create an account</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

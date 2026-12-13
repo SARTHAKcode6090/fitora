@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fitora — Today (FitoraFit)</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="dashboard-body">
+  <div class="container wide">
+    <!-- Top Header with Avatar + Welcome Name + Dark Mode Toggle -->
+    <div class="top-bar">
+      <div class="welcome-user-wrap">
+        <div class="user-avatar-badge" id="user-avatar-display">🏋️</div>
+        <div>
+          <h1 id="welcome-title">Welcome!</h1>
+          <p class="date-label" id="today-date">Loading date...</p>
+          <span class="persona-pill" id="fitness-persona-pill">Fitora Active</span>
+        </div>
+      </div>
+
+      <div class="top-actions">
+        <button type="button" id="theme-toggle-btn" class="icon-btn" title="Switch Dark/Light Mode">🌙 Dark</button>
+        <span class="goal-badge" id="goal-badge">Weight Loss</span>
+        <a href="history.html" class="icon-btn primary-soft">Weekly Summary</a>
+        <a href="setup.html" class="icon-btn">Edit Profile</a>
+        <button id="logout-btn" class="icon-btn danger">Logout</button>
+      </div>
+    </div>
+
+    <!-- Progressive Motivation & Cycle Banner -->
+    <div class="motivation-banner">
+      <div class="motivation-quote" id="daily-motivation-quote">
+        “Small daily wins complete the cycle—stay patient, hit your range, and keep moving forward.”
+      </div>
+      <div class="cycle-strip-row">
+        <span class="cycle-pill" id="cycle-step-fuel">1. Fuel</span>
+        <span class="cycle-arrow">→</span>
+        <span class="cycle-pill" id="cycle-step-move">2. Move</span>
+        <span class="cycle-arrow">→</span>
+        <span class="cycle-pill" id="cycle-step-recover">3. Recover</span>
+        <span class="cycle-arrow">→</span>
+        <span class="cycle-pill" id="cycle-step-levelup">4. Level Up</span>
+      </div>
+    </div>
+
+    <!-- Overall Calorie Range Meter -->
+    <div class="meter-card">
+      <div class="meter-header">
+        <span>Target Range: <strong id="range-text">0 – 0 kcal</strong></span>
+        <span class="status-pill" id="status-pill">Checking...</span>
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill" id="cal-progress-bar"></div>
+      </div>
+      <div class="meter-footer">
+        <span id="cal-status-msg">Log your first meal to get started.</span>
+        <button type="button" class="link-btn" id="check-alert-btn">Check Alert</button>
+      </div>
+    </div>
+
+    <!-- 4 Summary KPI Cards -->
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <span class="kpi-label">Calories Taken</span>
+        <strong class="kpi-value" id="cal-taken">0</strong>
+        <span class="kpi-unit">kcal</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Calories Lost</span>
+        <strong class="kpi-value green" id="cal-lost">0</strong>
+        <span class="kpi-unit">kcal</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Net Calories</span>
+        <strong class="kpi-value" id="cal-net">0</strong>
+        <span class="kpi-unit">kcal</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Est. Fat Change</span>
+        <strong class="kpi-value" id="fat-change">0 g</strong>
+        <span class="kpi-unit" id="fat-subtext">balanced</span>
+      </div>
+    </div>
+
+    <!-- Protein Bar -->
+    <div class="tracker-card" style="margin-bottom: 14px;">
+      <div class="tracker-top">
+        <strong>Protein Intake</strong>
+        <span id="protein-text">0 / 0 g</span>
+      </div>
+      <div class="mini-track">
+        <div class="mini-fill purple" id="protein-bar"></div>
+      </div>
+    </div>
+
+    <!-- Interactive Water Intake Card -->
+    <div class="tracker-card water-card" style="margin-bottom: 14px;">
+      <div class="tracker-top">
+        <strong>Water Intake</strong>
+        <span id="water-text">0 / 0 ml (0.00 L)</span>
+      </div>
+
+      <input type="range" id="water-slider" class="interactive-slider water-slider" min="0" max="5000" step="50" value="0" />
+      <div class="slider-hint">Drag bar to adjust water directly, or tap a container below:</div>
+
+      <div class="container-grid">
+        <button type="button" class="container-btn water-container-btn" data-ml="250">
+          <span class="c-icon">🥛</span>
+          <strong>1 Glass</strong>
+          <small>+250 ml</small>
+        </button>
+        <button type="button" class="container-btn water-container-btn" data-ml="500">
+          <span class="c-icon">🧴</span>
+          <strong>Small Bottle</strong>
+          <small>+500 ml</small>
+        </button>
+        <button type="button" class="container-btn water-container-btn" data-ml="1000">
+          <span class="c-icon">🍾</span>
+          <strong>1L Bottle</strong>
+          <small>+1,000 ml</small>
+        </button>
+        <button type="button" class="container-btn water-container-btn" data-ml="1000">
+          <span class="c-icon">🫗</span>
+          <strong>1L Jar</strong>
+          <small>+1,000 ml</small>
+        </button>
+      </div>
+      <div class="card-footer-row">
+        <button type="button" class="link-btn" id="water-undo-btn">↩ Undo Last</button>
+        <button type="button" class="link-btn danger-link" id="water-reset-btn">Reset to 0</button>
+      </div>
+    </div>
+
+    <!-- Interactive Step Counter -->
+    <div class="tracker-card steps-card" style="margin-bottom: 20px;">
+      <div class="steps-header">
+        <div class="step-ring-wrap">
+          <div class="step-ring" id="steps-ring">
+            <span id="steps-pct">0%</span>
+          </div>
+        </div>
+        <div class="steps-info">
+          <strong>Daily Steps</strong>
+          <div class="steps-big" id="steps-text">0 / 0</div>
+          <div class="steps-meta" id="steps-distance">~0.00 km walked today</div>
+        </div>
+        <a href="exercise.html#treadmill-section" class="tm-btn" style="text-decoration: none;">
+          🏃 Log Treadmill
+        </a>
+      </div>
+
+      <input type="range" id="steps-slider" class="interactive-slider steps-slider" min="0" max="25000" step="100" value="0" />
+
+      <div class="container-grid">
+        <button type="button" class="container-btn step-preset-btn" data-steps="500">
+          <span class="c-icon">🚶</span>
+          <strong>5-Min Stroll</strong>
+          <small>+500 steps</small>
+        </button>
+        <button type="button" class="container-btn step-preset-btn" data-steps="1500">
+          <span class="c-icon">👟</span>
+          <strong>15-Min Walk</strong>
+          <small>+1,500 steps</small>
+        </button>
+        <button type="button" class="container-btn step-preset-btn" data-steps="3000">
+          <span class="c-icon">🏃</span>
+          <strong>30-Min Power</strong>
+          <small>+3,000 steps</small>
+        </button>
+        <button type="button" class="container-btn step-preset-btn" data-steps="5000">
+          <span class="c-icon">🔥</span>
+          <strong>Long Session</strong>
+          <small>+5,000 steps</small>
+        </button>
+      </div>
+
+      <div class="card-footer-row">
+        <button type="button" class="link-btn" id="steps-undo-btn">↩ Undo Last</button>
+        <button type="button" class="link-btn danger-link" id="steps-reset-btn">Reset to 0</button>
+      </div>
+    </div>
+
+    <!-- Daily Logging Buttons -->
+    <div class="home-section-label">Daily Logging</div>
+    <div class="action-grid">
+      <a href="food.html" class="big-action-btn food-btn">
+        <span class="big-title">+ Update Food</span>
+        <span class="big-sub">Log meals, calories & protein</span>
+      </a>
+      <a href="exercise.html" class="big-action-btn exercise-btn">
+        <span class="big-title">+ Update Exercise</span>
+        <span class="big-sub">Log gym, treadmill & calories lost</span>
+      </a>
+    </div>
+
+    <!-- Workout & Planning Section -->
+    <div class="home-section-label" style="margin-top: 16px;">Workouts & Plans</div>
+    <div class="action-grid">
+      <a href="workouts.html" class="big-action-btn workout-pack-btn">
+        <span class="big-title">🏋️ Guided Workouts</span>
+        <span class="big-sub">Level-based packs & suggested weights</span>
+      </a>
+      <a href="planner.html" class="big-action-btn planner-link-btn">
+        <span class="big-title">📅 Make Your Plan</span>
+        <span class="big-sub">Build weekly or monthly routine</span>
+      </a>
+    </div>
+
+    <!-- Friends & Competition Card -->
+    <div class="friends-teaser-card">
+      <div>
+        <strong>🏆 Compete With Friends on Fitora</strong>
+        <div class="log-meta">Invite Fitora users & compare calories, steps, and progress.</div>
+      </div>
+      <a href="friends.html" class="chip-btn primary" style="text-decoration: none;">Open Fitora Squad →</a>
+    </div>
+
+    <!-- Brand & Ownership Footer -->
+    <div class="fitora-footer">
+      <strong>Fitora</strong> • <span>FitoraFit</span> • Crafted by Sarthak Panda
+    </div>
+  </div>
+
+  <!-- Smart Warning Pop-Up Modal -->
+  <div class="modal-overlay" id="alert-modal">
+    <div class="modal-box">
+      <h2 id="modal-title">Calorie Alert</h2>
+      <p id="modal-message"></p>
+      <button type="button" class="btn" id="close-modal-btn">Got it</button>
+    </div>
+  </div>
+
+  <!-- Private Weekly / Monthly Weight Check-In Modal -->
+  <div class="modal-overlay" id="weight-checkin-modal">
+    <div class="modal-box" style="max-width: 420px; text-align: left;">
+      <div class="summary-header-row" style="margin-bottom: 6px;">
+        <h2 style="margin: 0;">⚖️ Private Weight Check-In</h2>
+        <button type="button" class="link-btn" id="close-checkin-btn">✕</button>
+      </div>
+      <p class="plan-note" style="margin-bottom: 12px;">
+        Private to your Fitora account—never shared with friends. Updating weight refreshes your plan & exercise weights.
+      </p>
+
+      <form id="weight-checkin-form">
+        <div class="row-2">
+          <div class="form-group">
+            <label for="checkin-freq">Check-In Schedule</label>
+            <select id="checkin-freq">
+              <option value="weekly">Weekly</option>
+              <option value="monthly">Monthly</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="checkin-next-date">Next Check-In Date</label>
+            <input type="date" id="checkin-next-date" required />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="checkin-weight-input">Current Weight (kg)</label>
+          <input type="number" id="checkin-weight-input" step="0.1" min="25" max="250" required />
+        </div>
+
+        <div class="checkbox-row">
+          <input type="checkbox" id="checkin-recalc-targets" checked />
+          <label for="checkin-recalc-targets" style="margin: 0; font-weight: 500;">
+            Auto-update calorie, protein, water & step targets
+          </label>
+        </div>
+
+        <div style="display: flex; gap: 8px;">
+          <button type="button" class="btn btn-secondary" id="snooze-checkin-btn">Remind Later</button>
+          <button type="submit" class="btn">Save Weight</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

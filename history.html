@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fitora — Weekly Summary</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="dashboard-body">
+  <div class="container wide">
+    <div class="top-bar">
+      <div>
+        <h1>Fitora • 7-Day Rhythm</h1>
+        <p class="date-label">Tap any day ring to review your meals, workouts, water & steps</p>
+      </div>
+      <a href="home.html" class="icon-btn">← Today</a>
+    </div>
+
+    <div class="date-nav">
+      <button type="button" class="chip-btn" id="prev-week-btn">← Prev 7 Days</button>
+      <strong id="week-range-label" style="font-size: 0.84rem;">7-Day Window</strong>
+      <div style="display: flex; gap: 6px;">
+        <button type="button" class="chip-btn" id="this-week-btn">Today</button>
+        <button type="button" class="chip-btn" id="next-week-btn">Next →</button>
+      </div>
+    </div>
+
+    <div id="week-strip" class="week-strip" style="margin-bottom: 16px;"></div>
+
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <span class="kpi-label">Avg Net / Day</span>
+        <strong class="kpi-value" id="wk-avg-cal">0</strong>
+        <span class="kpi-unit">kcal</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Total Burned</span>
+        <strong class="kpi-value green" id="wk-total-burned">0</strong>
+        <span class="kpi-unit">kcal</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Total Steps</span>
+        <strong class="kpi-value" id="wk-total-steps">0</strong>
+        <span class="kpi-unit">steps</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Total Water</span>
+        <strong class="kpi-value" id="wk-total-water">0.0 L</strong>
+        <span class="kpi-unit">7-day sum</span>
+      </div>
+    </div>
+
+    <div class="plan-box">
+      <div class="summary-header-row">
+        <h3 id="summary-day-title" style="margin: 0;">Selected Day</h3>
+        <span class="status-pill" id="summary-status-pill">No Data</span>
+      </div>
+
+      <div class="verdict-box" id="summary-verdict-box" style="margin-bottom: 12px;"></div>
+
+      <div class="day-stats-grid" style="margin-bottom: 14px;">
+        <div class="stat-mini">
+          <span>Taken</span>
+          <strong id="sum-taken">0 kcal</strong>
+        </div>
+        <div class="stat-mini">
+          <span>Burned</span>
+          <strong id="sum-lost">0 kcal</strong>
+        </div>
+        <div class="stat-mini">
+          <span>Net</span>
+          <strong id="sum-net">0 kcal</strong>
+        </div>
+        <div class="stat-mini">
+          <span>Protein</span>
+          <strong id="sum-protein">0 g</strong>
+        </div>
+        <div class="stat-mini">
+          <span>Water</span>
+          <strong id="sum-water">0.00 L</strong>
+        </div>
+        <div class="stat-mini">
+          <span>Steps</span>
+          <strong id="sum-steps">0</strong>
+        </div>
+      </div>
+
+      <div class="activity-subhead">Meals Logged</div>
+      <div id="sum-foods-list" class="mini-activity-list" style="margin-bottom: 12px;"></div>
+
+      <div class="activity-subhead">Workouts Logged</div>
+      <div id="sum-exercises-list" class="mini-activity-list"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

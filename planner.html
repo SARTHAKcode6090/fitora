@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fitora — Weekly & Monthly Planner</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="dashboard-body">
+  <div class="container wide">
+    <div class="top-bar">
+      <div>
+        <h1>Fitora • Weekly & Monthly Plan</h1>
+        <p class="date-label">Build a steady schedule you can sustain without burning out</p>
+      </div>
+      <a href="home.html" class="icon-btn">← Back to Home</a>
+    </div>
+
+    <div class="plan-box" style="margin-top: 0;">
+      <div class="mode-toggle">
+        <button type="button" class="mode-btn active" id="plan-weekly-btn">📅 Weekly Plan</button>
+        <button type="button" class="mode-btn" id="plan-monthly-btn">🗓️ Monthly Plan (4 Weeks)</button>
+      </div>
+
+      <div class="week-pills" id="month-week-tabs" style="display: none; margin-bottom: 12px;">
+        <span class="week-label">Month Week:</span>
+        <button type="button" class="chip-btn m-wk-btn primary" data-mweek="1">Week 1</button>
+        <button type="button" class="chip-btn m-wk-btn" data-mweek="2">Week 2</button>
+        <button type="button" class="chip-btn m-wk-btn" data-mweek="3">Week 3</button>
+        <button type="button" class="chip-btn m-wk-btn" data-mweek="4">Week 4</button>
+      </div>
+
+      <div class="summary-header-row" style="flex-wrap: wrap;">
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <label for="planner-level-select" style="margin: 0;">Level:</label>
+          <select id="planner-level-select" class="tm-select">
+            <option value="beginner">Beginner</option>
+            <option value="intermediate">Intermediate</option>
+            <option value="experienced">Experienced</option>
+          </select>
+        </div>
+
+        <div class="quick-controls" style="margin-top: 0;">
+          <button type="button" class="chip-btn" id="autofill-loss-btn">Auto-Fill Fat Loss</button>
+          <button type="button" class="chip-btn" id="autofill-gain-btn">Auto-Fill Muscle Gain</button>
+        </div>
+      </div>
+
+      <h3 id="planner-grid-title" style="margin-top: 14px;">Your Weekly Plan (Mon – Sun)</h3>
+      <div id="custom-planner-grid" class="planner-grid"></div>
+    </div>
+
+    <div class="plan-box">
+      <div class="summary-header-row">
+        <h3 id="selected-plan-day-title" style="margin: 0;">Today's Routine</h3>
+        <span class="goal-badge" id="selected-plan-badge">70 kg</span>
+      </div>
+      <div id="planner-exercises-list" class="log-list"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

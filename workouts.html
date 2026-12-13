@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fitora — Guided Workout Packs</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="dashboard-body">
+  <div class="container wide">
+    <div class="top-bar">
+      <div>
+        <h1>Fitora • Guided Workout Packs</h1>
+        <p class="date-label" id="wk-user-weight-note">Personalized to your weight & goal</p>
+      </div>
+      <a href="home.html" class="icon-btn">← Back to Home</a>
+    </div>
+
+    <div class="plan-box" style="margin-top: 0;">
+      <h3>1. Profile & Experience Level</h3>
+      <div class="toggle-pair">
+        <button type="button" class="toggle-opt active" data-gender="male">♂ Male Focus</button>
+        <button type="button" class="toggle-opt" data-gender="female">♀ Female Focus</button>
+      </div>
+
+      <div class="toggle-pair">
+        <button type="button" class="toggle-opt active" data-goal="loss">🔥 Fat Loss</button>
+        <button type="button" class="toggle-opt" data-goal="gain">💪 Muscle Gain</button>
+      </div>
+
+      <div class="level-grid">
+        <button type="button" class="level-card active" data-level="beginner">
+          <strong>Beginner</strong>
+          <span>4-week ramp</span>
+        </button>
+        <button type="button" class="level-card" data-level="intermediate">
+          <strong>Intermediate</strong>
+          <span>Steady load</span>
+        </button>
+        <button type="button" class="level-card" data-level="experienced">
+          <strong>Experienced</strong>
+          <span>High volume</span>
+        </button>
+      </div>
+
+      <div class="week-pills" id="beginner-week-row">
+        <span class="week-label">Beginner Week:</span>
+        <button type="button" class="chip-btn wk-pill primary" data-week="1">Week 1</button>
+        <button type="button" class="chip-btn wk-pill" data-week="2">Week 2</button>
+        <button type="button" class="chip-btn wk-pill" data-week="3">Week 3</button>
+        <button type="button" class="chip-btn wk-pill" data-week="4">Week 4</button>
+      </div>
+    </div>
+
+    <div class="plan-box">
+      <h3>2. Choose a Workout Pack</h3>
+      <div class="pack-grid">
+        <button type="button" class="pack-btn active" data-pack="back">Back & Biceps</button>
+        <button type="button" class="pack-btn" data-pack="chest">Chest & Triceps</button>
+        <button type="button" class="pack-btn" data-pack="legs">Legs & Strength</button>
+        <button type="button" class="pack-btn" data-pack="shoulders">Shoulders & Core</button>
+        <button type="button" class="pack-btn" data-pack="cardio">Cardio & Machines</button>
+        <button type="button" class="pack-btn" data-pack="fullbody">Full Body</button>
+        <button type="button" class="pack-btn" data-pack="rest">Active Recovery</button>
+      </div>
+    </div>
+
+    <div class="plan-box">
+      <div class="summary-header-row">
+        <h3 id="pack-output-title" style="margin: 0;">Back & Biceps</h3>
+        <span class="goal-badge" id="pack-level-badge">Male • Beginner W1</span>
+      </div>
+      <p class="plan-note" id="pack-goal-tip"></p>
+      <div id="pack-exercise-list" class="log-list"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fitora — Friends & Progress</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="dashboard-body">
+  <div class="container wide">
+    <!-- Top Header -->
+    <div class="top-bar">
+      <div>
+        <h1>Fitora Squad & Progress</h1>
+        <p class="date-label">App-to-app invites, calorie & workout comparison (weight stays private)</p>
+      </div>
+      <a href="home.html" class="icon-btn">← Back to Home</a>
+    </div>
+
+    <!-- Your Fitora ID & Invite Card -->
+    <div class="plan-box" style="margin-top: 0;">
+      <div class="welcome-user-wrap" style="margin-bottom: 12px;">
+        <div class="user-avatar-badge" id="my-friend-avatar">🏋️</div>
+        <div style="flex: 1;">
+          <strong id="my-friend-name" style="font-size: 1.05rem;">You</strong>
+          <div class="log-meta">
+            Your Fitora ID: <strong id="my-fittrack-id" style="color: var(--primary);">FFI-USER</strong>
+          </div>
+          <div class="log-meta" id="my-friend-summary">0 steps • 0 kcal burned • 0 kcal intake</div>
+        </div>
+      </div>
+
+      <div class="quick-controls" style="margin-top: 0;">
+        <button type="button" class="chip-btn primary" id="copy-sync-code-btn">📋 Copy My App Invite</button>
+        <button type="button" class="chip-btn" id="whatsapp-share-btn" style="background: var(--green-soft); color: var(--green); border-color: var(--green-border);">
+          💬 Invite Friend on WhatsApp
+        </button>
+      </div>
+      <div class="log-meta" style="margin-top: 8px;">
+        🔒 Your body weight is kept strictly private and never included in Fitora invites.
+      </div>
+      <div id="sync-share-feedback" class="log-meta" style="margin-top: 6px; display: none;"></div>
+    </div>
+
+    <!-- Connect via Friend's Fitora App Invite -->
+    <div class="plan-box">
+      <h3>🔗 Connect With a Fitora Friend</h3>
+      <p class="plan-note">
+        Ask your friend to open Fitora, set up their account, and send their <strong>FFI-...</strong> app invite code.
+      </p>
+      <div style="display: flex; gap: 8px;">
+        <input type="text" id="friend-code-input" placeholder="Paste friend's FFI-... app code" />
+        <button type="button" class="chip-btn primary" id="import-friend-btn" style="white-space: nowrap;">Connect App</button>
+      </div>
+      <div id="import-feedback" class="log-meta" style="margin-top: 6px; display: none;"></div>
+    </div>
+
+    <!-- Comparison Leaderboard -->
+    <div class="plan-box">
+      <div class="summary-header-row" style="margin-bottom: 10px;">
+        <h3>🏆 Fitness & Calorie Comparison</h3>
+        <span class="goal-badge" id="squad-count-badge">1 Fitora User</span>
+      </div>
+
+      <div class="lb-tabs">
+        <button type="button" class="lb-tab active" data-metric="steps">👟 Steps</button>
+        <button type="button" class="lb-tab" data-metric="calBurned">🔥 Burned</button>
+        <button type="button" class="lb-tab" data-metric="calTaken">🥗 Calories</button>
+        <button type="button" class="lb-tab" data-metric="improvement">📈 Progress</button>
+      </div>
+
+      <div id="leaderboard-list" class="log-list"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

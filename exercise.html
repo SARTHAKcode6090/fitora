@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fitora — Update Exercise</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="dashboard-body">
+  <div class="container wide">
+    <div class="top-bar">
+      <div>
+        <h1>Fitora • Move & Exercise Log</h1>
+        <p class="date-label">Log workouts, cardio machines, or scan a machine display</p>
+      </div>
+      <a href="home.html" class="icon-btn">← Back to Home</a>
+    </div>
+
+    <div class="summary-strip exercise-strip">
+      <div>
+        <span class="strip-label">Calories Burned Today</span>
+        <strong id="ex-total-cal">0 kcal</strong>
+      </div>
+      <div>
+        <span class="strip-label">Active Workout Time</span>
+        <strong id="ex-total-mins">0 mins</strong>
+      </div>
+    </div>
+
+    <!-- Quick Links to Packs & Planner -->
+    <div class="exercise-shortcuts">
+      <a href="workouts.html" class="pack-banner-link" style="margin-bottom: 0;">
+        <strong>🏋️ Guided Packs</strong>
+        <div class="pack-banner-sub">Weight-based plans</div>
+      </a>
+      <a href="planner.html" class="pack-banner-link planner-banner" style="margin-bottom: 0;">
+        <strong>📅 Weekly / Monthly Plan</strong>
+        <div class="pack-banner-sub">Pick today's split</div>
+      </a>
+    </div>
+
+    <!-- Muscles & Areas Worked Today -->
+    <div class="muscles-box">
+      <h3>Muscles & Areas Worked Today</h3>
+      <div id="muscles-worked-list" class="impact-tags-wrap">
+        <span class="empty-tag">No workouts logged yet</span>
+      </div>
+    </div>
+
+    <!-- Cardio Machine & Photo OCR Logger -->
+    <div class="plan-box" id="treadmill-section">
+      <h3>Cardio Machine Logger (Treadmill / Cross Trainer / Cycle)</h3>
+      <p class="plan-note">Enter stats manually or snap a photo of your machine screen to auto-fill.</p>
+
+      <div class="machine-tabs">
+        <button type="button" class="machine-tab active" data-machine="treadmill">🏃 Treadmill</button>
+        <button type="button" class="machine-tab" data-machine="crosstrainer">🌀 Cross Trainer</button>
+        <button type="button" class="machine-tab" data-machine="cycle">🚴 Cycle</button>
+      </div>
+
+      <div class="mode-toggle">
+        <button type="button" class="mode-btn active" id="mode-manual-btn">✍️ Manual Entry</button>
+        <button type="button" class="mode-btn" id="mode-photo-btn">📷 Photo Scan (OCR)</button>
+      </div>
+
+      <div id="machine-photo-box" class="photo-scan-box" style="display: none;">
+        <label for="machine-photo-input" class="photo-upload-label">📸 Take or Upload Screen Photo</label>
+        <input type="file" id="machine-photo-input" accept="image/*" capture="environment" style="display: none;" />
+        <div class="log-meta" style="margin-top: 6px;">Works best when time, distance, speed, or kcal are clearly visible.</div>
+        <img id="machine-photo-preview" class="photo-preview" alt="Machine display preview" style="display: none;" />
+        <div id="ocr-status" class="ocr-status" style="display: none;"></div>
+      </div>
+
+      <form id="treadmill-ex-form">
+        <div class="row-3">
+          <div class="form-group">
+            <label for="tm-ex-mins">Duration (mins)</label>
+            <input type="number" id="tm-ex-mins" value="20" min="1" step="0.5" required />
+          </div>
+          <div class="form-group">
+            <label for="tm-ex-speed">Speed (km/h)</label>
+            <input type="number" id="tm-ex-speed" value="5.2" min="0.5" max="50" step="0.1" required />
+          </div>
+          <div class="form-group" id="incline-group">
+            <label for="tm-ex-incline">Incline % / Level</label>
+            <input type="number" id="tm-ex-incline" value="0" min="0" max="30" step="0.5" />
+          </div>
+        </div>
+
+        <div class="quick-controls" id="incline-presets" style="margin-top: 0; margin-bottom: 12px;">
+          <span class="week-label">Quick incline:</span>
+          <button type="button" class="chip-btn tm-quick-incline" data-incline="0">Flat 0%</button>
+          <button type="button" class="chip-btn tm-quick-incline" data-incline="5">5%</button>
+          <button type="button" class="chip-btn tm-quick-incline" data-incline="10">10%</button>
+          <button type="button" class="chip-btn tm-quick-incline" data-incline="12">12%</button>
+        </div>
+
+        <div class="row-2">
+          <div class="form-group">
+            <label for="tm-ex-dist">Distance (km, optional)</label>
+            <input type="number" id="tm-ex-dist" placeholder="Auto from speed & time" min="0" step="0.01" />
+          </div>
+          <div class="form-group">
+            <label for="tm-ex-cal-override">Machine Calories (optional)</label>
+            <input type="number" id="tm-ex-cal-override" placeholder="Auto-calculated" min="0" step="1" />
+          </div>
+        </div>
+
+        <div class="checkbox-row" id="sync-steps-row">
+          <input type="checkbox" id="tm-sync-steps" checked />
+          <label for="tm-sync-steps" style="margin: 0; font-weight: 500;">Add estimated steps to today's step counter</label>
+        </div>
+
+        <div class="live-preview" id="tm-ex-preview"></div>
+
+        <button type="submit" class="btn">+ Log Cardio Session</button>
+      </form>
+    </div>
+
+    <!-- Searchable Exercise Database -->
+    <div class="plan-box">
+      <h3>Search Exercises</h3>
+      <div class="form-group">
+        <label for="ex-search">Search by exercise or muscle group</label>
+        <input type="text" id="ex-search" placeholder="e.g. bench, squat, pullup, core, yoga..." autocomplete="off" />
+      </div>
+
+      <div id="ex-results" class="search-results"></div>
+
+      <form id="preset-ex-form" class="selected-box" style="display: none;">
+        <div class="selected-header">
+          <div>
+            <strong id="selected-ex-name">Exercise</strong>
+            <div class="selected-nutrition" id="selected-ex-info"></div>
+          </div>
+          <button type="button" class="link-btn" id="clear-ex-btn">Change</button>
+        </div>
+
+        <div class="row-2">
+          <div class="form-group">
+            <label for="ex-mins">Duration (mins)</label>
+            <input type="number" id="ex-mins" value="20" min="1" step="1" required />
+          </div>
+          <div class="form-group">
+            <label for="ex-notes">Notes (optional)</label>
+            <input type="text" id="ex-notes" placeholder="e.g. 3 sets x 12 reps" />
+          </div>
+        </div>
+
+        <div class="live-preview" id="ex-preview"></div>
+
+        <button type="submit" class="btn">+ Add Exercise to Fitora Log</button>
+      </form>
+    </div>
+
+    <!-- Custom Exercise -->
+    <div class="plan-box">
+      <h3>Add Custom Exercise</h3>
+      <form id="custom-ex-form">
+        <div class="row-2">
+          <div class="form-group">
+            <label for="custom-ex-name">Exercise Name</label>
+            <input type="text" id="custom-ex-name" placeholder="e.g. Kettlebell Swing" required />
+          </div>
+          <div class="form-group">
+            <label for="custom-ex-impact">Muscles / Impact</label>
+            <input type="text" id="custom-ex-impact" placeholder="e.g. Glutes, Hamstrings & Core" required />
+          </div>
+        </div>
+
+        <div class="row-2">
+          <div class="form-group">
+            <label for="custom-ex-mins">Duration (mins)</label>
+            <input type="number" id="custom-ex-mins" value="15" min="1" step="1" required />
+          </div>
+          <div class="form-group">
+            <label for="custom-ex-cal">Calories Burned (kcal)</label>
+            <input type="number" id="custom-ex-cal" min="1" step="1" required />
+          </div>
+        </div>
+
+        <div class="checkbox-row">
+          <input type="checkbox" id="save-custom-ex-db" checked />
+          <label for="save-custom-ex-db" style="margin: 0; font-weight: 500;">Save to my personal exercise list</label>
+        </div>
+
+        <button type="submit" class="btn btn-secondary">+ Save & Log Custom Exercise</button>
+      </form>
+    </div>
+
+    <!-- Today's Exercise Log -->
+    <div class="log-section">
+      <h3>Today's Workouts</h3>
+      <div id="ex-log-list" class="log-list"></div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
