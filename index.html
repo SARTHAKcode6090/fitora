@@ -8,6 +8,64 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Fitora — FitoraFit • Steady, Patient Progress</title>
   <link rel="stylesheet" href="style.css" />
+  <style>
+    .password-input-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .password-input-wrap input {
+      width: 100%;
+      padding-right: 44px;
+    }
+    .eye-toggle-btn {
+      position: absolute;
+      right: 10px;
+      background: transparent;
+      border: none;
+      cursor: pointer;
+      padding: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #94a3b8;
+      font-size: 16px;
+      line-height: 1;
+    }
+    .eye-toggle-btn:hover {
+      color: #f8fafc;
+    }
+    .password-rules-hint {
+      font-size: 12px;
+      color: #94a3b8;
+      margin-top: 6px;
+      line-height: 1.45;
+    }
+    .password-rules-hint span.valid {
+      color: #22c55e;
+      font-weight: 600;
+    }
+    .auth-row-between {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin: 10px 0 14px;
+    }
+    .auth-row-between .checkbox-row {
+      margin: 0;
+    }
+    .success-msg {
+      display: none;
+      background: rgba(22, 163, 74, 0.16);
+      border: 1px solid rgba(34, 197, 94, 0.45);
+      color: #86efac;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+      margin-bottom: 12px;
+    }
+  </style>
 </head>
 <body class="cover-body">
   <div class="cover-layout">
@@ -21,9 +79,8 @@
       </blockquote>
 
       <p class="cover-sub">
-        Welcome to <strong>Fitora</strong> (<strong>FitoraFit</strong>). Track daily calories, protein,
-        water, steps, treadmill scans, weekly/monthly plans, and friendly progress comparisons built for
-        lasting change.
+        Welcome to <strong>Fitora</strong>. Your all-in-one daily tracker for calories, protein, hydration,
+        treadmill runs, smart workouts, and squad challenges—built for steady, real-world progress.
       </p>
 
       <div class="cover-pills">
@@ -38,33 +95,73 @@
       </div>
     </div>
 
-    <!-- Right: Frosted Glass Login / Sign Up Card -->
+    <!-- Right: Frosted Glass Login / Sign Up / Reset Card -->
     <div class="auth-glass-card">
       <h2 id="auth-title">Welcome Back to Fitora</h2>
       <p class="plan-note" id="auth-subtitle">Sign in to FitoraFit and continue your cycle.</p>
 
       <div id="auth-error" class="error-msg"></div>
+      <div id="auth-success" class="success-msg"></div>
 
+      <!-- Main Login / Sign-Up Form -->
       <form id="auth-form">
         <div class="form-group">
           <label for="email">Email Address</label>
-          <input type="email" id="email" placeholder="you@fitorafit.in" required />
+          <input type="email" id="email" placeholder="you@fitorafit.in" autocomplete="email" required />
         </div>
 
         <div class="form-group">
           <label for="password">Password</label>
-          <input type="password" id="password" placeholder="Enter your password" required />
+          <div class="password-input-wrap">
+            <input type="password" id="password" placeholder="••••••••" autocomplete="current-password" required />
+            <button type="button" class="eye-toggle-btn" id="toggle-password-eye" aria-label="Show password" title="Show password">
+              👁️
+            </button>
+          </div>
+          <div id="password-rules-box" class="password-rules-hint" style="display: none;">
+            Must include: <span id="rule-len">8+ chars</span> • <span id="rule-cap">1 capital</span> • <span id="rule-spec">1 special</span>
+          </div>
         </div>
 
-        <div class="checkbox-row">
-          <input type="checkbox" id="remember-me" checked />
-          <label for="remember-me" style="margin: 0; font-weight: 500;">Keep me signed in</label>
+        <div class="auth-row-between">
+          <div class="checkbox-row">
+            <input type="checkbox" id="remember-me" checked />
+            <label for="remember-me" style="margin: 0; font-weight: 500;">Keep me signed in</label>
+          </div>
+          <button type="button" class="link-btn" id="forgot-password-btn" style="font-size: 13px;">Forgot password?</button>
         </div>
 
         <button type="submit" class="btn" id="auth-btn">Login</button>
       </form>
 
-      <div style="text-align: center; margin-top: 14px;">
+      <!-- Forgot Password Form (Hidden by Default) -->
+      <form id="forgot-form" style="display: none;">
+        <div class="form-group">
+          <label for="reset-email">Registered Email Address</label>
+          <input type="email" id="reset-email" placeholder="you@fitorafit.in" required />
+        </div>
+
+        <div class="form-group">
+          <label for="reset-new-password">New Password</label>
+          <div class="password-input-wrap">
+            <input type="password" id="reset-new-password" placeholder="••••••••" autocomplete="new-password" required />
+            <button type="button" class="eye-toggle-btn" id="toggle-reset-eye" aria-label="Show password" title="Show password">
+              👁️
+            </button>
+          </div>
+          <div class="password-rules-hint">
+            Must include: <span id="reset-rule-len">8+ chars</span> • <span id="reset-rule-cap">1 capital</span> • <span id="reset-rule-spec">1 special</span>
+          </div>
+        </div>
+
+        <button type="submit" class="btn">Reset Password & Login</button>
+
+        <div style="text-align: center; margin-top: 14px;">
+          <button type="button" class="link-btn" id="back-to-login-btn">← Back to Login</button>
+        </div>
+      </form>
+
+      <div id="toggle-auth-wrap" style="text-align: center; margin-top: 14px;">
         <button type="button" class="link-btn" id="toggle-auth">New to Fitora? Create an account</button>
       </div>
     </div>

@@ -128,7 +128,8 @@ function applyWeightUpdate(users, email, newWeight, recalcTargets = true) {
 // 1. SESSION & AUTH HELPERS
 // ==========================================
 function getLoggedInUser() {
-  return localStorage.getItem("fittrack_session") || sessionStorage.getItem("fittrack_session");
+  const saved = localStorage.getItem("fittrack_session") || sessionStorage.getItem("fittrack_session");
+  return saved ? saved.trim().toLowerCase() : null;
 }
 
 function getAllUsers() {
@@ -140,27 +141,45 @@ function saveAllUsers(users) {
 }
 
 function setSession(email, rememberMe) {
+  const normalized = email.trim().toLowerCase();
   localStorage.removeItem("fittrack_session");
   sessionStorage.removeItem("fittrack_session");
   if (rememberMe) {
-    localStorage.setItem("fittrack_session", email);
+    localStorage.setItem("fittrack_session", normalized);
   } else {
-    sessionStorage.setItem("fittrack_session", email);
+    sessionStorage.setItem("fittrack_session", normalized);
   }
 }
 
+function checkPasswordRules(pwd) {
+  return {
+    hasLen: pwd.length >= 8,
+    hasCap: /[A-Z]/.test(pwd),
+    hasSpec: /[^A-Za-z0-9\s]/.test(pwd)
+  };
+}
+
+function isStrongPassword(pwd) {
+  const r = checkPasswordRules(pwd);
+  return r.hasLen && r.hasCap && r.hasSpec;
+}
+
 // ==========================================
-// 2. LOGIN / SIGN-UP PAGE LOGIC (index.html)
+// 2. LOGIN / SIGN-UP / FORGOT PASSWORD LOGIC (index.html)
 // ==========================================
 const authForm = document.getElementById("auth-form");
 if (authForm) {
+  // 1) Pre-logged-in auto-redirect
   const activeUser = getLoggedInUser();
   if (activeUser) {
     const users = getAllUsers();
     if (users[activeUser] && users[activeUser].profile) {
-      window.location.href = "home.html";
+      window.location.replace("home.html");
     } else if (users[activeUser]) {
-      window.location.href = "setup.html";
+      window.location.replace("setup.html");
+    } else {
+      localStorage.removeItem("fittrack_session");
+      sessionStorage.removeItem("fittrack_session");
     }
   }
 
@@ -169,55 +188,193 @@ if (authForm) {
   const subtitleEl = document.getElementById("auth-subtitle");
   const btnEl = document.getElementById("auth-btn");
   const toggleEl = document.getElementById("toggle-auth");
+  const toggleWrapEl = document.getElementById("toggle-auth-wrap");
   const errorEl = document.getElementById("auth-error");
+  const successEl = document.getElementById("auth-success");
 
+  const passwordInput = document.getElementById("password");
+  const eyeBtn = document.getElementById("toggle-password-eye");
+  const rulesBox = document.getElementById("password-rules-box");
+  const ruleLen = document.getElementById("rule-len");
+  const ruleCap = document.getElementById("rule-cap");
+  const ruleSpec = document.getElementById("rule-spec");
+
+  const forgotBtn = document.getElementById("forgot-password-btn");
+  const forgotForm = document.getElementById("forgot-form");
+  const backToLoginBtn = document.getElementById("back-to-login-btn");
+  const resetEmailInput = document.getElementById("reset-email");
+  const resetPasswordInput = document.getElementById("reset-new-password");
+  const resetEyeBtn = document.getElementById("toggle-reset-eye");
+  const resetRuleLen = document.getElementById("reset-rule-len");
+  const resetRuleCap = document.getElementById("reset-rule-cap");
+  const resetRuleSpec = document.getElementById("reset-rule-spec");
+
+  function clearMessages() {
+    errorEl.style.display = "none";
+    successEl.style.display = "none";
+  }
+
+  function showError(msg) {
+    successEl.style.display = "none";
+    errorEl.textContent = msg;
+    errorEl.style.display = "block";
+  }
+
+  function showSuccess(msg) {
+    errorEl.style.display = "none";
+    successEl.textContent = msg;
+    successEl.style.display = "block";
+  }
+
+  // 2) Eye button toggles (•••• <-> plain text)
+  function wireEyeToggle(inputEl, buttonEl) {
+    if (!inputEl || !buttonEl) return;
+    buttonEl.addEventListener("click", () => {
+      const hidden = inputEl.type === "password";
+      inputEl.type = hidden ? "text" : "password";
+      buttonEl.textContent = hidden ? "🙈" : "👁️";
+      buttonEl.setAttribute("aria-label", hidden ? "Hide password" : "Show password");
+      buttonEl.setAttribute("title", hidden ? "Hide password" : "Show password");
+    });
+  }
+
+  wireEyeToggle(passwordInput, eyeBtn);
+  wireEyeToggle(resetPasswordInput, resetEyeBtn);
+
+  function updateRuleHighlights(pwd, lenEl, capEl, specEl) {
+    const r = checkPasswordRules(pwd);
+    lenEl.classList.toggle("valid", r.hasLen);
+    capEl.classList.toggle("valid", r.hasCap);
+    specEl.classList.toggle("valid", r.hasSpec);
+  }
+
+  passwordInput.addEventListener("input", () => {
+    if (isSignUp) {
+      updateRuleHighlights(passwordInput.value, ruleLen, ruleCap, ruleSpec);
+    }
+  });
+
+  resetPasswordInput.addEventListener("input", () => {
+    updateRuleHighlights(resetPasswordInput.value, resetRuleLen, resetRuleCap, resetRuleSpec);
+  });
+
+  // Switch between Login and Sign Up
   toggleEl.addEventListener("click", () => {
     isSignUp = !isSignUp;
-    errorEl.style.display = "none";
+    clearMessages();
+    passwordInput.value = "";
+    passwordInput.type = "password";
+    eyeBtn.textContent = "👁️";
+    updateRuleHighlights("", ruleLen, ruleCap, ruleSpec);
+
     if (isSignUp) {
       titleEl.textContent = "Join Fitora";
       subtitleEl.textContent = "Create your FitoraFit account for steady, patient progress.";
       btnEl.textContent = "Create Fitora Account";
       toggleEl.textContent = "Already have a Fitora account? Login";
+      passwordInput.setAttribute("autocomplete", "new-password");
+      rulesBox.style.display = "block";
+      forgotBtn.style.display = "none";
     } else {
       titleEl.textContent = "Welcome Back to Fitora";
       subtitleEl.textContent = "Sign in to FitoraFit and continue your cycle.";
       btnEl.textContent = "Login";
       toggleEl.textContent = "New to Fitora? Create an account";
+      passwordInput.setAttribute("autocomplete", "current-password");
+      rulesBox.style.display = "none";
+      forgotBtn.style.display = "inline-block";
     }
   });
 
+  // 3) Forgot Password view
+  forgotBtn.addEventListener("click", () => {
+    clearMessages();
+    authForm.style.display = "none";
+    toggleWrapEl.style.display = "none";
+    forgotForm.style.display = "block";
+    titleEl.textContent = "Reset Password";
+    subtitleEl.textContent = "Enter your registered email and choose a strong new password.";
+    resetEmailInput.value = document.getElementById("email").value.trim();
+    resetPasswordInput.value = "";
+    resetPasswordInput.type = "password";
+    resetEyeBtn.textContent = "👁️";
+    updateRuleHighlights("", resetRuleLen, resetRuleCap, resetRuleSpec);
+  });
+
+  backToLoginBtn.addEventListener("click", () => {
+    clearMessages();
+    forgotForm.style.display = "none";
+    authForm.style.display = "block";
+    toggleWrapEl.style.display = "block";
+    isSignUp = false;
+    titleEl.textContent = "Welcome Back to Fitora";
+    subtitleEl.textContent = "Sign in to FitoraFit and continue your cycle.";
+    btnEl.textContent = "Login";
+    toggleEl.textContent = "New to Fitora? Create an account";
+    rulesBox.style.display = "none";
+    forgotBtn.style.display = "inline-block";
+  });
+
+  forgotForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    clearMessages();
+    const email = resetEmailInput.value.trim().toLowerCase();
+    const newPwd = resetPasswordInput.value;
+    const users = getAllUsers();
+
+    if (!users[email]) {
+      showError("No Fitora account was found with this email address.");
+      return;
+    }
+
+    if (!isStrongPassword(newPwd)) {
+      showError("New password must be at least 8 characters and include 1 capital letter and 1 special character.");
+      return;
+    }
+
+    users[email].password = newPwd;
+    saveAllUsers(users);
+    setSession(email, true);
+    showSuccess("Password updated! Taking you into Fitora...");
+
+    setTimeout(() => {
+      window.location.href = users[email].profile ? "home.html" : "setup.html";
+    }, 600);
+  });
+
+  // 4) Main Login / Sign-Up Submit
   authForm.addEventListener("submit", (e) => {
     e.preventDefault();
+    clearMessages();
     const email = document.getElementById("email").value.trim().toLowerCase();
-    const password = document.getElementById("password").value;
+    const password = passwordInput.value;
     const rememberMe = document.getElementById("remember-me").checked;
     const users = getAllUsers();
 
-    errorEl.style.display = "none";
-
     if (isSignUp) {
+      // Prevent duplicate account with same email
       if (users[email]) {
-        errorEl.textContent = "A Fitora account with this email already exists. Please login.";
-        errorEl.style.display = "block";
+        showError("Already an account exists with this email. Please login or use Forgot password.");
         return;
       }
+
+      // Enforce 8+ chars, 1 uppercase, 1 special char
+      if (!isStrongPassword(password)) {
+        showError("Password must be at least 8 characters long with at least 1 capital letter and 1 special character.");
+        return;
+      }
+
       users[email] = { password: password, profile: null, logs: {} };
       saveAllUsers(users);
       setSession(email, rememberMe);
       window.location.href = "setup.html";
     } else {
       if (!users[email] || users[email].password !== password) {
-        errorEl.textContent = "Invalid email or password.";
-        errorEl.style.display = "block";
+        showError("Invalid email or password.");
         return;
       }
       setSession(email, rememberMe);
-      if (users[email].profile) {
-        window.location.href = "home.html";
-      } else {
-        window.location.href = "setup.html";
-      }
+      window.location.href = users[email].profile ? "home.html" : "setup.html";
     }
   });
 }
