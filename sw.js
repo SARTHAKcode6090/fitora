@@ -1,4 +1,4 @@
-const CACHE_NAME = "fitora-pwa-v4";
+const CACHE_NAME = "fitora-pwa-v5";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -10,6 +10,7 @@ const APP_SHELL = [
   "./planner.html",
   "./history.html",
   "./friends.html",
+  "./badges.html",
   "./style.css",
   "./app.js",
   "./data.js",

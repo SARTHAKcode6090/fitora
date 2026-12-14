@@ -125,7 +125,7 @@ function applyWeightUpdate(users, email, newWeight, recalcTargets = true) {
 }
 
 // ==========================================
-// 1. SESSION, CLOUD SYNC, BADGES & AUTH HELPERS
+// 1. SESSION, CLOUD SYNC, 12 BADGES & AUTH HELPERS
 // ==========================================
 const FITORA_APP_URL = "https://sarthakcode6090.github.io/fitora/";
 const DEFAULT_FITORA_CLOUD_URL = "https://fitora-fit-sync-default-rtdb.asia-southeast1.firebasedatabase.app";
@@ -146,6 +146,16 @@ function getCloudDbUrl() {
 
 function emailToCloudKey(email) {
   return email.trim().toLowerCase().replace(/[^a-z0-9]/g, "_");
+}
+
+function ensureUserFitoraId(users, email) {
+  if (!users[email]) return "FFI-USER-100";
+  if (!users[email].fittrackId || !String(users[email].fittrackId).startsWith("FFI-")) {
+    const prefix = email.split("@")[0].replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, 6) || "USER";
+    users[email].fittrackId = `FFI-${prefix}-${Math.floor(100 + Math.random() * 900)}`;
+    localStorage.setItem("fittrack_users", JSON.stringify(users));
+  }
+  return users[email].fittrackId;
 }
 
 function buildPublicSquadSnapshot(email, userObj) {
@@ -246,6 +256,69 @@ async function fetchSquadMemberFromCloud(ffiId) {
   }
 }
 
+async function sendFriendRequestInCloud(targetFfiId, senderSnapshot) {
+  const dbUrl = getCloudDbUrl();
+  if (!dbUrl || !targetFfiId || !senderSnapshot || !senderSnapshot.id) return;
+  await fetch(
+    `${dbUrl}/fitora_friend_requests/${encodeURIComponent(targetFfiId)}/${encodeURIComponent(senderSnapshot.id)}.json`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(senderSnapshot)
+    }
+  ).catch(() => {});
+}
+
+async function fetchIncomingFriendRequests(myFfiId) {
+  const dbUrl = getCloudDbUrl();
+  if (!dbUrl || !myFfiId) return [];
+  try {
+    const res = await fetch(`${dbUrl}/fitora_friend_requests/${encodeURIComponent(myFfiId)}.json`);
+    if (!res.ok) return [];
+    const data = await res.json();
+    if (!data || typeof data !== "object") return [];
+    return Object.values(data).filter((item) => item && item.id && item.id !== myFfiId);
+  } catch (e) {
+    return [];
+  }
+}
+
+async function removeFriendRequestInCloud(myFfiId, senderFfiId) {
+  const dbUrl = getCloudDbUrl();
+  if (!dbUrl || !myFfiId || !senderFfiId) return;
+  await fetch(
+    `${dbUrl}/fitora_friend_requests/${encodeURIComponent(myFfiId)}/${encodeURIComponent(senderFfiId)}.json`,
+    { method: "DELETE" }
+  ).catch(() => {});
+}
+
+async function recordMutualAcceptanceInCloud(accepterSnapshot, requesterFfiId) {
+  const dbUrl = getCloudDbUrl();
+  if (!dbUrl || !accepterSnapshot || !requesterFfiId) return;
+  await fetch(
+    `${dbUrl}/fitora_accepted_links/${encodeURIComponent(requesterFfiId)}/${encodeURIComponent(accepterSnapshot.id)}.json`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(accepterSnapshot)
+    }
+  ).catch(() => {});
+}
+
+async function fetchAcceptedLinksFromCloud(myFfiId) {
+  const dbUrl = getCloudDbUrl();
+  if (!dbUrl || !myFfiId) return [];
+  try {
+    const res = await fetch(`${dbUrl}/fitora_accepted_links/${encodeURIComponent(myFfiId)}.json`);
+    if (!res.ok) return [];
+    const data = await res.json();
+    if (!data || typeof data !== "object") return [];
+    return Object.values(data).filter((item) => item && item.id);
+  } catch (e) {
+    return [];
+  }
+}
+
 function saveAllUsers(users) {
   localStorage.setItem("fittrack_users", JSON.stringify(users));
   const active = getLoggedInUser();
@@ -282,6 +355,7 @@ function isStrongPassword(pwd) {
   return r.hasLen && r.hasCap && r.hasSpec;
 }
 
+// 12-Badge Achievement Engine
 function computeUserBadges(userObj) {
   const p = (userObj && userObj.profile) || {};
   const logs = (userObj && userObj.logs) || {};
@@ -297,6 +371,8 @@ function computeUserBadges(userObj) {
   let perfectProteinDays = 0;
   let workoutDays = 0;
   let allRounderDays = 0;
+  let overStepDays = 0;
+  let activeLoggedDays = 0;
 
   Object.keys(logs).forEach((k) => {
     const d = logs[k] || {};
@@ -308,6 +384,8 @@ function computeUserBadges(userObj) {
     const steps = Number(d.steps) || 0;
     const hasWorkout = (d.exercises || []).length > 0;
 
+    if (taken > 0 || lost > 0 || water > 0 || steps > 0) activeLoggedDays++;
+
     const calOk = taken > 0 && net >= minCal && net <= maxCal;
     const waterOk = water >= waterTarget;
     const stepOk = steps >= stepsTarget;
@@ -316,18 +394,25 @@ function computeUserBadges(userObj) {
     if (calOk) perfectCalDays++;
     if (waterOk) perfectWaterDays++;
     if (stepOk) perfectStepDays++;
+    if (steps >= Math.round(stepsTarget * 1.25)) overStepDays++;
     if (protOk) perfectProteinDays++;
     if (hasWorkout) workoutDays++;
     if (calOk && waterOk && stepOk) allRounderDays++;
   });
 
   return [
-    { id: "cal30", icon: "🔥", title: "30D Calorie Master", desc: "1 month in target calorie range", current: perfectCalDays, target: 30, unlocked: perfectCalDays >= 30 },
-    { id: "water30", icon: "💧", title: "30D Hydration Pro", desc: "1 month hitting water target", current: perfectWaterDays, target: 30, unlocked: perfectWaterDays >= 30 },
-    { id: "steps30", icon: "👟", title: "30D Step Legend", desc: "1 month hitting step target", current: perfectStepDays, target: 30, unlocked: perfectStepDays >= 30 },
-    { id: "prot14", icon: "🥩", title: "Protein Machine", desc: "14 days hitting protein target", current: perfectProteinDays, target: 14, unlocked: perfectProteinDays >= 14 },
-    { id: "wk15", icon: "🏋️", title: "Iron Consistency", desc: "15 workout days logged", current: workoutDays, target: 15, unlocked: workoutDays >= 15 },
-    { id: "all7", icon: "👑", title: "7D Triple Crown", desc: "7 days hitting cal + water + steps", current: allRounderDays, target: 7, unlocked: allRounderDays >= 7 }
+    { id: "first1", icon: "🌱", title: "Day One Starter", desc: "Log your first active day on Fitora", current: activeLoggedDays, target: 1, unlocked: activeLoggedDays >= 1 },
+    { id: "cal7", icon: "🎯", title: "7D Calorie Rhythm", desc: "7 days inside your target calorie range", current: perfectCalDays, target: 7, unlocked: perfectCalDays >= 7 },
+    { id: "cal30", icon: "🔥", title: "30D Calorie Master", desc: "1 full month in your target calorie range", current: perfectCalDays, target: 30, unlocked: perfectCalDays >= 30 },
+    { id: "water7", icon: "🥤", title: "7D Hydration Flow", desc: "7 days hitting your daily water goal", current: perfectWaterDays, target: 7, unlocked: perfectWaterDays >= 7 },
+    { id: "water30", icon: "💧", title: "30D Hydration Pro", desc: "1 full month hitting your daily water goal", current: perfectWaterDays, target: 30, unlocked: perfectWaterDays >= 30 },
+    { id: "steps7", icon: "🚶", title: "7D Stride Builder", desc: "7 days hitting your daily step goal", current: perfectStepDays, target: 7, unlocked: perfectStepDays >= 7 },
+    { id: "steps30", icon: "👟", title: "30D Step Legend", desc: "1 full month hitting your daily step goal", current: perfectStepDays, target: 30, unlocked: perfectStepDays >= 30 },
+    { id: "overstep5", icon: "⚡", title: "Beyond Target 125%", desc: "5 days exceeding 125% of your step goal", current: overStepDays, target: 5, unlocked: overStepDays >= 5 },
+    { id: "prot14", icon: "🥩", title: "Protein Machine", desc: "14 days hitting your daily protein target", current: perfectProteinDays, target: 14, unlocked: perfectProteinDays >= 14 },
+    { id: "wk15", icon: "🏋️", title: "Iron Consistency", desc: "15 workout sessions logged on Fitora", current: workoutDays, target: 15, unlocked: workoutDays >= 15 },
+    { id: "all7", icon: "👑", title: "7D Triple Crown", desc: "7 days hitting calories + water + steps", current: allRounderDays, target: 7, unlocked: allRounderDays >= 7 },
+    { id: "all30", icon: "🏆", title: "30D Fitora Legend", desc: "30 days hitting calories + water + steps", current: allRounderDays, target: 30, unlocked: allRounderDays >= 30 }
   ];
 }
 
@@ -558,6 +643,7 @@ if (authForm) {
       }
 
       users[email] = { password: password, profile: null, logs: {} };
+      ensureUserFitoraId(users, email);
       saveAllUsers(users);
       setSession(email, rememberMe);
       window.location.href = "setup.html";
@@ -570,6 +656,7 @@ if (authForm) {
         showError("Invalid password.", "Invalid Password");
         return;
       }
+      ensureUserFitoraId(users, email);
       setSession(email, rememberMe);
       window.location.href = users[email].profile ? "home.html" : "setup.html";
     }
@@ -742,6 +829,7 @@ if (setupForm) {
     const existingP = (users[activeUser] && users[activeUser].profile) || {};
     const freq = existingP.weightCheckFreq || "weekly";
 
+    ensureUserFitoraId(users, activeUser);
     users[activeUser].profile = {
       name,
       avatar: selectedAvatar,
@@ -874,35 +962,30 @@ if (todayDateEl) {
   const stepsSlider = document.getElementById("steps-slider");
   const stepsExactInput = document.getElementById("steps-exact-input");
 
-  function renderBadgesShelf(userObj) {
-    const gridEl = document.getElementById("home-badges-grid");
+  function renderCompactBadgesPreview(userObj) {
+    const previewEl = document.getElementById("home-badges-preview");
     const countEl = document.getElementById("badges-unlocked-count");
-    if (!gridEl) return;
+    if (!previewEl && !countEl) return;
 
     const badges = computeUserBadges(userObj);
-    const unlockedCount = badges.filter((b) => b.unlocked).length;
-    if (countEl) countEl.textContent = `${unlockedCount} / ${badges.length} Unlocked`;
+    const unlocked = badges.filter((b) => b.unlocked);
+    if (countEl) countEl.textContent = `${unlocked.length} / ${badges.length} Unlocked`;
 
-    gridEl.innerHTML = "";
-    badges.forEach((b) => {
-      const pct = Math.min(100, Math.round((b.current / b.target) * 100));
-      const tile = document.createElement("div");
-      tile.className = `badge-tile ${b.unlocked ? "unlocked" : ""}`;
-      tile.innerHTML = `
-        <div class="badge-tile-top">
-          <span>${b.icon}</span>
-          <span style="font-size:11px; font-weight:700;">${b.unlocked ? "EARNED" : `${b.current}/${b.target}`}</span>
-        </div>
-        <strong style="font-size:13px;">${b.title}</strong>
-        <span style="font-size:11px; opacity:0.85;">${b.desc}</span>
-        <div class="badge-progress-bar"><div class="badge-progress-fill" style="width:${pct}%"></div></div>
-      `;
-      gridEl.appendChild(tile);
-    });
+    if (previewEl) {
+      previewEl.innerHTML = "";
+      const toShow = unlocked.length > 0 ? unlocked.slice(0, 3) : badges.slice(0, 3);
+      toShow.forEach((b) => {
+        const chip = document.createElement("span");
+        chip.className = `badge-chip-mini ${b.unlocked ? "earned" : ""}`;
+        chip.textContent = b.unlocked ? `${b.icon} ${b.title}` : `${b.icon} ${b.title} (${b.current}/${b.target})`;
+        previewEl.appendChild(chip);
+      });
+    }
   }
 
   function renderDashboard(autoCheckPopup = false, checkCelebrations = false) {
     const freshUsers = getAllUsers();
+    ensureUserFitoraId(freshUsers, activeUser);
     const p = freshUsers[activeUser].profile;
     const { key, log } = getTodayLog(freshUsers, activeUser);
     currentSystemDay = key;
@@ -1042,7 +1125,7 @@ if (todayDateEl) {
     document.getElementById("steps-ring").style.background = `conic-gradient(var(--orange) ${stepPct * 3.6}deg, var(--ring-track) 0deg)`;
     document.getElementById("steps-distance").textContent = `~${(stepsCount * 0.00076).toFixed(2)} km walked today`;
 
-    renderBadgesShelf(freshUsers[activeUser]);
+    renderCompactBadgesPreview(freshUsers[activeUser]);
   }
 
   function setWater(newVal) {
@@ -1137,16 +1220,38 @@ if (todayDateEl) {
     }
   });
 
+  // Avatar Click -> Profile & Cloud Scan Modal
   const syncModal = document.getElementById("cloud-sync-modal");
+  const avatarTrigger = document.getElementById("user-avatar-display");
   if (syncModal) {
     const urlInput = document.getElementById("firebase-db-url");
     const syncFb = document.getElementById("cloud-sync-feedback");
 
-    document.getElementById("open-cloud-sync-btn").addEventListener("click", () => {
+    function openProfileSyncModal() {
+      const fresh = getAllUsers();
+      const ffi = ensureUserFitoraId(fresh, activeUser);
+      const prof = (fresh[activeUser] && fresh[activeUser].profile) || {};
+      const nameEl = document.getElementById("profile-modal-name");
+      const emailEl = document.getElementById("profile-modal-email");
+      const ffiEl = document.getElementById("profile-modal-ffi");
+      if (nameEl) nameEl.textContent = prof.name || activeUser.split("@")[0];
+      if (emailEl) emailEl.textContent = activeUser;
+      if (ffiEl) ffiEl.textContent = `Fitora ID: ${ffi}`;
+
       urlInput.value = getCloudDbUrl();
       syncFb.textContent = "";
       syncModal.classList.add("show");
-    });
+    }
+
+    if (avatarTrigger) {
+      avatarTrigger.addEventListener("click", openProfileSyncModal);
+      avatarTrigger.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          openProfileSyncModal();
+        }
+      });
+    }
 
     document.getElementById("close-cloud-sync-btn").addEventListener("click", () => {
       syncModal.classList.remove("show");
@@ -1156,17 +1261,18 @@ if (todayDateEl) {
       localStorage.setItem("fittrack_cloud_db_url", urlInput.value.trim());
       const fresh = getAllUsers();
       pushUserToCloud(activeUser, fresh[activeUser]);
-      syncFb.textContent = "Cloud URL saved & your progress has been pushed!";
+      syncFb.textContent = "Cloud URL saved & your latest progress has been pushed!";
     });
 
     document.getElementById("pull-cloud-now-btn").addEventListener("click", async () => {
       localStorage.setItem("fittrack_cloud_db_url", urlInput.value.trim());
+      syncFb.textContent = "Scanning cloud data...";
       const data = await pullUserFromCloud(activeUser);
       if (data) {
         renderDashboard(false, false);
-        syncFb.textContent = "Latest progress synced from cloud!";
+        syncFb.textContent = "Scanned & synced latest progress from cloud!";
       } else {
-        syncFb.textContent = "No remote record found yet—try Save & Sync Now first.";
+        syncFb.textContent = "No newer cloud data found—try Save & Push Now first.";
       }
     });
 
@@ -1194,6 +1300,7 @@ if (todayDateEl) {
     });
   }
 
+  // Private Weekly / Monthly Weight Check-In Modal
   const checkinModal = document.getElementById("weight-checkin-modal");
   const checkinForm = document.getElementById("weight-checkin-form");
   const checkinFreqEl = document.getElementById("checkin-freq");
@@ -2908,7 +3015,7 @@ if (customPlannerGrid) {
 }
 
 // ==========================================
-// 11. FRIENDS, BADGE FLEX & PROGRESS COMPARISON (friends.html)
+// 11. FRIENDS, REQUEST INBOX (ACCEPT/REJECT) & BADGE FLEX (friends.html)
 // ==========================================
 const leaderboardListEl = document.getElementById("leaderboard-list");
 if (leaderboardListEl) {
@@ -2917,15 +3024,6 @@ if (leaderboardListEl) {
   if (!activeUser || !users[activeUser]) window.location.href = "index.html";
 
   let activeMetric = "steps";
-
-  function getOrCreateFitoraId(freshUsers) {
-    if (!freshUsers[activeUser].fittrackId || !String(freshUsers[activeUser].fittrackId).startsWith("FFI-")) {
-      const prefix = activeUser.split("@")[0].replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, 6) || "USER";
-      freshUsers[activeUser].fittrackId = `FFI-${prefix}-${Math.floor(100 + Math.random() * 900)}`;
-      saveAllUsers(freshUsers);
-    }
-    return freshUsers[activeUser].fittrackId;
-  }
 
   function computeImprovementScore(userObj, todayKey, todayBurned, todaySteps) {
     const logs = userObj.logs || {};
@@ -2944,7 +3042,7 @@ if (leaderboardListEl) {
 
   function getMyComparisonStats() {
     const freshUsers = getAllUsers();
-    const ffiId = getOrCreateFitoraId(freshUsers);
+    const ffiId = ensureUserFitoraId(freshUsers, activeUser);
     const p = freshUsers[activeUser].profile || { name: "You", avatar: "🏋️", photo: "", goal: "loss", minCal: 1500, maxCal: 2200 };
     const { key, log } = getTodayLog(freshUsers, activeUser);
     const calBurned = Math.round((log.exercises || []).reduce((s, e) => s + Number(e.calories), 0));
@@ -2992,39 +3090,132 @@ if (leaderboardListEl) {
     return tokenMatch ? tokenMatch[1] : trimmed;
   }
 
-  function importFriendFromInput(rawInput) {
+  function upsertFriendLocally(entry) {
+    const updated = getAllUsers();
+    if (!updated[activeUser].friends) updated[activeUser].friends = [];
+    const existing = updated[activeUser].friends.find((f) => f.id === entry.id);
+
+    const normalized = {
+      id: entry.id,
+      name: String(entry.name || "Friend"),
+      avatar: entry.avatar || "🏃",
+      photo: "",
+      steps: Number(entry.steps) || 0,
+      calBurned: Number(entry.calBurned) || 0,
+      calTaken: Number(entry.calTaken) || 0,
+      workouts: Number(entry.workouts) || 0,
+      inRange: Boolean(entry.inRange),
+      improvement: Number(entry.improvement) || 0,
+      badges: Array.isArray(entry.badges) ? entry.badges : []
+    };
+
+    if (existing) {
+      Object.assign(existing, normalized);
+    } else {
+      updated[activeUser].friends.push(normalized);
+    }
+    saveAllUsers(updated);
+    return normalized;
+  }
+
+  async function importFriendFromInput(rawInput) {
     const token = extractInviteToken(rawInput);
     const data = decodeSyncCode(token);
     if (!data || !data.n || !String(data.id || "").startsWith("FFI-")) {
       throw new Error("Invalid invite");
     }
 
-    const updated = getAllUsers();
-    if (!updated[activeUser].friends) updated[activeUser].friends = [];
-    const existing = updated[activeUser].friends.find((f) => f.id === data.id);
-
-    const entry = {
-      id: data.id,
-      name: String(data.n),
-      avatar: data.a || "🏃",
-      photo: "",
-      steps: Number(data.s) || 0,
-      calBurned: Number(data.b) || 0,
-      calTaken: Number(data.c) || 0,
-      workouts: Number(data.w) || 0,
-      inRange: Boolean(data.r),
-      improvement: Number(data.p) || 0,
-      badges: Array.isArray(data.bg) ? data.bg : []
-    };
-
-    if (existing) {
-      Object.assign(existing, entry);
-    } else {
-      updated[activeUser].friends.push(entry);
+    const me = getMyComparisonStats();
+    if (data.id === me.id) {
+      throw new Error("Self invite");
     }
 
-    saveAllUsers(updated);
-    return entry;
+    const added = upsertFriendLocally({
+      id: data.id,
+      name: data.n,
+      avatar: data.a,
+      steps: data.s,
+      calBurned: data.b,
+      calTaken: data.c,
+      workouts: data.w,
+      inRange: data.r,
+      improvement: data.p,
+      badges: data.bg
+    });
+
+    // Send a friend request notification to that friend's inbox in Firebase
+    const mySnap = buildPublicSquadSnapshot(activeUser, getAllUsers()[activeUser]);
+    await sendFriendRequestInCloud(data.id, mySnap);
+
+    return added;
+  }
+
+  async function refreshIncomingRequestsAndAccepted() {
+    const me = getMyComparisonStats();
+    const reqCard = document.getElementById("friend-requests-card");
+    const reqList = document.getElementById("friend-requests-list");
+    const reqCountBadge = document.getElementById("pending-requests-count");
+
+    // 1. Check if anyone accepted our previous invites
+    const acceptedLinks = await fetchAcceptedLinksFromCloud(me.id);
+    if (acceptedLinks.length) {
+      acceptedLinks.forEach((friendSnap) => {
+        upsertFriendLocally(friendSnap);
+      });
+    }
+
+    // 2. Load pending incoming friend requests for our notification inbox
+    const requests = await fetchIncomingFriendRequests(me.id);
+    if (!reqCard || !reqList) return;
+
+    if (!requests.length) {
+      reqCard.style.display = "none";
+      return;
+    }
+
+    reqCard.style.display = "block";
+    if (reqCountBadge) reqCountBadge.textContent = `${requests.length} Pending`;
+    reqList.innerHTML = "";
+
+    requests.forEach((req) => {
+      const badgesHtml = (req.badges && req.badges.length)
+        ? `<div class="friend-badge-row">${req.badges.map((b) => `<span class="mini-flex-badge">${b}</span>`).join("")}</div>`
+        : "";
+
+      const item = document.createElement("div");
+      item.className = "request-item-row";
+      item.innerHTML = `
+        <div style="display:flex; align-items:center; gap:10px; flex:1; min-width:200px;">
+          <div class="user-avatar-badge" style="width:40px; height:40px; font-size:20px;">${req.avatar || "🏃"}</div>
+          <div>
+            <strong>${req.name || "Fitora User"}</strong>
+            <div class="log-meta">${req.id} • ${(Number(req.steps) || 0).toLocaleString()} steps • ${Number(req.calBurned) || 0} kcal burned</div>
+            ${badgesHtml}
+          </div>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="chip-btn primary accept-req-btn">✓ Accept</button>
+          <button type="button" class="delete-btn reject-req-btn">✕ Reject</button>
+        </div>
+      `;
+
+      item.querySelector(".accept-req-btn").addEventListener("click", async () => {
+        upsertFriendLocally(req);
+        const mySnap = buildPublicSquadSnapshot(activeUser, getAllUsers()[activeUser]);
+        await recordMutualAcceptanceInCloud(mySnap, req.id);
+        await removeFriendRequestInCloud(me.id, req.id);
+        renderFriendsPage();
+        await refreshIncomingRequestsAndAccepted();
+        await scanAllFriendsFromCloud();
+      });
+
+      item.querySelector(".reject-req-btn").addEventListener("click", async () => {
+        await removeFriendRequestInCloud(me.id, req.id);
+        await refreshIncomingRequestsAndAccepted();
+      });
+
+      reqList.appendChild(item);
+    });
   }
 
   function renderFriendsPage() {
@@ -3042,7 +3233,7 @@ if (leaderboardListEl) {
     if (myBadgesRow) {
       myBadgesRow.innerHTML = me.badges.length
         ? me.badges.map((b) => `<span class="mini-flex-badge">${b}</span>`).join("")
-        : `<span class="log-meta">No badges unlocked yet — keep your streak going!</span>`;
+        : `<span class="log-meta">No badges unlocked yet — view all 12 badges to start earning!</span>`;
     }
 
     const allMembers = [me, ...friends];
@@ -3126,23 +3317,6 @@ if (leaderboardListEl) {
     return true;
   }
 
-  const scanBtn = document.getElementById("scan-squad-btn");
-  if (scanBtn) {
-    scanBtn.addEventListener("click", async () => {
-      const fb = document.getElementById("import-feedback");
-      scanBtn.disabled = true;
-      scanBtn.textContent = "📡 Scanning...";
-      await scanAllFriendsFromCloud();
-      scanBtn.disabled = false;
-      scanBtn.textContent = "📡 Scan Friend Progress From Cloud";
-      if (fb) {
-        fb.style.display = "block";
-        fb.style.color = "#4ade80";
-        fb.textContent = "Scanned latest friend progress from cloud!";
-      }
-    });
-  }
-
   document.querySelectorAll(".lb-tab").forEach((tab) => {
     tab.addEventListener("click", () => {
       document.querySelectorAll(".lb-tab").forEach((t) => t.classList.remove("active"));
@@ -3179,47 +3353,53 @@ if (leaderboardListEl) {
     if (navigator.clipboard) navigator.clipboard.writeText(link).catch(() => {});
     const fb = document.getElementById("sync-share-feedback");
     fb.style.display = "block";
-    fb.textContent = "Shareable FFI invite link copied! Anyone who pastes or opens it adds you directly.";
+    fb.textContent = "Shareable FFI invite link copied! When a friend opens or pastes it, you'll receive a squad invitation.";
   });
 
   document.getElementById("whatsapp-share-btn").addEventListener("click", () => {
     const me = getMyComparisonStats();
     const code = buildMyAppInviteCode();
     const badgesLine = me.badges.length ? `\n🏅 Badges: ${me.badges.join(", ")}` : "";
-    const msg = `🏋️ Join me & compete on Fitora!\nOpen App: ${FITORA_APP_URL}\n\n👟 Steps: ${me.steps.toLocaleString()}\n🔥 Burned: ${me.calBurned} kcal\n🥗 Intake: ${me.calTaken} kcal${badgesLine}\n\nMy FFI Friend Invite Code (paste in Squad → Add Friend):\n${code}`;
+    const msg = `🏋️ Join me & compete on Fitora!\nOpen App: ${FITORA_APP_URL}\n\n👟 Steps: ${me.steps.toLocaleString()}\n🔥 Burned: ${me.calBurned} kcal\n🥗 Intake: ${me.calTaken} kcal${badgesLine}\n\nMy FFI Friend Invite Code (paste in Squad → Send a Fitora Squad Invite):\n${code}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank");
   });
 
-  document.getElementById("import-friend-btn").addEventListener("click", () => {
+  document.getElementById("import-friend-btn").addEventListener("click", async () => {
     const inp = document.getElementById("friend-code-input");
     const fb = document.getElementById("import-feedback");
     fb.style.display = "block";
     try {
-      const added = importFriendFromInput(inp.value);
+      const added = await importFriendFromInput(inp.value);
       inp.value = "";
       fb.style.color = "#4ade80";
-      fb.textContent = `Connected with ${added.name} (${added.id}) on Fitora!`;
+      fb.textContent = `Added ${added.name} (${added.id}) and sent an invitation to their Fitora notifications!`;
       renderFriendsPage();
-      scanAllFriendsFromCloud();
+      await scanAllFriendsFromCloud();
     } catch (err) {
       fb.style.color = "#f87171";
-      fb.textContent = "Please paste a valid Fitora invite link or FFI-... code.";
+      fb.textContent =
+        err.message === "Self invite"
+          ? "You cannot add your own FFI invite code."
+          : "Please paste a valid Fitora invite link or FFI-... code.";
     }
   });
 
   const params = new URLSearchParams(window.location.search);
   const autoAdd = params.get("add");
   if (autoAdd) {
-    try {
-      const added = importFriendFromInput(autoAdd);
-      const fb = document.getElementById("import-feedback");
-      if (fb) {
-        fb.style.display = "block";
-        fb.style.color = "#4ade80";
-        fb.textContent = `Auto-added ${added.name} (${added.id}) to your Fitora Squad!`;
-      }
-      window.history.replaceState({}, "", "friends.html");
-    } catch (e) {}
+    importFriendFromInput(autoAdd)
+      .then(async (added) => {
+        const fb = document.getElementById("import-feedback");
+        if (fb) {
+          fb.style.display = "block";
+          fb.style.color = "#4ade80";
+          fb.textContent = `Connected with ${added.name} (${added.id}) and notified them in Fitora!`;
+        }
+        window.history.replaceState({}, "", "friends.html");
+        renderFriendsPage();
+        await scanAllFriendsFromCloud();
+      })
+      .catch(() => {});
   }
 
   const currentUsers = getAllUsers();
@@ -3227,11 +3407,52 @@ if (leaderboardListEl) {
     pushUserToCloud(activeUser, currentUsers[activeUser]);
   }
   renderFriendsPage();
-  scanAllFriendsFromCloud();
+  refreshIncomingRequestsAndAccepted().then(() => scanAllFriendsFromCloud());
 }
 
 // ==========================================
-// 12. PWA SERVICE WORKER REGISTRATION
+// 12. BADGES & ACHIEVEMENTS PAGE (badges.html)
+// ==========================================
+const badgesPageGridEl = document.getElementById("badges-page-grid");
+if (badgesPageGridEl) {
+  const activeUser = getLoggedInUser();
+  const users = getAllUsers();
+  if (!activeUser || !users[activeUser]) window.location.href = "index.html";
+
+  function renderAllBadgesPage() {
+    const freshUsers = getAllUsers();
+    const badges = computeUserBadges(freshUsers[activeUser]);
+    const unlockedCount = badges.filter((b) => b.unlocked).length;
+
+    const countEl = document.getElementById("badges-page-count");
+    if (countEl) countEl.textContent = `${unlockedCount} / ${badges.length} Unlocked`;
+
+    badgesPageGridEl.innerHTML = "";
+    badges.forEach((b) => {
+      const pct = Math.min(100, Math.round((b.current / b.target) * 100));
+      const card = document.createElement("div");
+      card.className = `badge-card ${b.unlocked ? "unlocked" : ""}`;
+      card.innerHTML = `
+        <div class="badge-card-head">
+          <span class="badge-emoji">${b.icon}</span>
+          <span class="badge-status-chip">${b.unlocked ? "✓ UNLOCKED" : `${b.current} / ${b.target}`}</span>
+        </div>
+        <div class="badge-title">${b.title}</div>
+        <div class="badge-desc">${b.desc}</div>
+        <div class="badge-meter">
+          <div class="badge-meter-fill" style="width: ${pct}%"></div>
+        </div>
+      `;
+      badgesPageGridEl.appendChild(card);
+    });
+  }
+
+  pullUserFromCloud(activeUser).finally(renderAllBadgesPage);
+  renderAllBadgesPage();
+}
+
+// ==========================================
+// 13. PWA SERVICE WORKER REGISTRATION
 // ==========================================
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {

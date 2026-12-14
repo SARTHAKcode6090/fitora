@@ -24,6 +24,21 @@
       color: #4ade80;
       font-weight: 600;
     }
+    .request-notif-box {
+      border: 1px solid rgba(59, 130, 246, 0.45);
+      background: linear-gradient(135deg, rgba(59, 130, 246, 0.12), rgba(16, 185, 129, 0.08));
+    }
+    .request-item-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(15, 23, 42, 0.45);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      flex-wrap: wrap;
+    }
   </style>
 </head>
 <body class="dashboard-body">
@@ -32,13 +47,28 @@
     <div class="top-bar">
       <div>
         <h1>Fitora Squad & Progress</h1>
-        <p class="date-label">Share your FFI link, flex earned badges & compare daily progress</p>
+        <p class="date-label">Squad invitations, mutual daily progress & badge flex</p>
       </div>
-      <a href="home.html" class="icon-btn">← Back to Home</a>
+      <div class="top-actions">
+        <a href="badges.html" class="icon-btn primary-soft">🏅 All Badges</a>
+        <a href="home.html" class="icon-btn">← Back to Home</a>
+      </div>
+    </div>
+
+    <!-- Notification / Incoming Friend Requests Card -->
+    <div class="plan-box request-notif-box" id="friend-requests-card" style="margin-top: 0; display: none;">
+      <div class="summary-header-row" style="margin-bottom: 8px;">
+        <h3 style="margin: 0;">🔔 Squad Invitations</h3>
+        <span class="goal-badge" id="pending-requests-count">0 Pending</span>
+      </div>
+      <p class="plan-note" style="margin-bottom: 10px;">
+        Accept an invitation to add them to your squad and share daily progress mutually.
+      </p>
+      <div id="friend-requests-list" class="log-list"></div>
     </div>
 
     <!-- Your Fitora ID & Invite Card -->
-    <div class="plan-box" style="margin-top: 0;">
+    <div class="plan-box">
       <div class="welcome-user-wrap" style="margin-bottom: 12px;">
         <div class="user-avatar-badge" id="my-friend-avatar">🏋️</div>
         <div style="flex: 1;">
@@ -58,20 +88,20 @@
         </button>
       </div>
       <div class="log-meta" style="margin-top: 8px;">
-        🔒 Your body weight stays strictly private; only your steps, calories, workouts & badges are shared.
+        🔒 Your body weight stays strictly private; only steps, calories, workouts & badges are shared after accepting.
       </div>
       <div id="sync-share-feedback" class="log-meta" style="margin-top: 6px; display: none; color: #4ade80;"></div>
     </div>
 
-    <!-- Connect via Friend's Fitora App Invite -->
+    <!-- Send Friend Invite via Link or FFI Code -->
     <div class="plan-box">
-      <h3>🔗 Add a Fitora Friend</h3>
+      <h3>🔗 Send a Fitora Squad Invite</h3>
       <p class="plan-note">
-        Paste your friend's <strong>Fitora Invite Link</strong> or <strong>FFI-...</strong> code below to add and track them.
+        Paste your friend's <strong>Fitora Invite Link</strong> or <strong>FFI-...</strong> code below to add them and send an invitation to their notifications.
       </p>
       <div style="display: flex; gap: 8px;">
         <input type="text" id="friend-code-input" placeholder="Paste friend's Fitora link or FFI-... code" />
-        <button type="button" class="chip-btn primary" id="import-friend-btn" style="white-space: nowrap;">Add Friend</button>
+        <button type="button" class="chip-btn primary" id="import-friend-btn" style="white-space: nowrap;">Send & Add</button>
       </div>
       <div id="import-feedback" class="log-meta" style="margin-top: 6px; display: none;"></div>
     </div>
@@ -81,10 +111,6 @@
       <div class="summary-header-row" style="margin-bottom: 10px;">
         <h3>🏆 Competitive Leaderboard & Badges</h3>
         <span class="goal-badge" id="squad-count-badge">1 Fitora User</span>
-      </div>
-
-      <div style="display: flex; justify-content: flex-end; margin-bottom: 10px;">
-        <button type="button" class="chip-btn" id="scan-squad-btn">📡 Scan Friend Progress From Cloud</button>
       </div>
 
       <div class="lb-tabs">

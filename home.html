@@ -31,46 +31,48 @@
       font-weight: 700;
       cursor: pointer;
     }
-    .badges-shelf-card {
-      margin-bottom: 18px;
+    .clickable-avatar {
+      cursor: pointer;
+      transition: transform 0.15s ease, box-shadow 0.2s ease;
     }
-    .badges-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
-      gap: 10px;
-      margin-top: 10px;
+    .clickable-avatar:hover {
+      transform: scale(1.04);
+      box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.45);
     }
-    .badge-tile {
-      padding: 10px;
-      border-radius: 12px;
-      border: 1px solid rgba(148, 163, 184, 0.22);
-      background: rgba(148, 163, 184, 0.06);
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      opacity: 0.55;
-    }
-    .badge-tile.unlocked {
-      opacity: 1;
-      border-color: rgba(34, 197, 94, 0.55);
-      background: linear-gradient(135deg, rgba(34, 197, 94, 0.14), rgba(59, 130, 246, 0.12));
-    }
-    .badge-tile-top {
+    .compact-badges-card {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      font-size: 20px;
+      gap: 12px;
+      margin-bottom: 18px;
+      flex-wrap: wrap;
     }
-    .badge-progress-bar {
-      height: 5px;
-      border-radius: 99px;
-      background: rgba(148, 163, 184, 0.25);
-      overflow: hidden;
-      margin-top: 4px;
+    .compact-badges-preview {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 6px;
+      flex-wrap: wrap;
     }
-    .badge-progress-fill {
-      height: 100%;
-      background: #22c55e;
+    .badge-chip-mini {
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      background: rgba(148, 163, 184, 0.08);
+    }
+    .badge-chip-mini.earned {
+      border-color: rgba(34, 197, 94, 0.5);
+      background: rgba(34, 197, 94, 0.14);
+      color: #4ade80;
+      font-weight: 600;
+    }
+    .profile-drawer-summary {
+      padding: 12px;
+      border-radius: 12px;
+      background: rgba(148, 163, 184, 0.08);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      margin-bottom: 14px;
     }
   </style>
 </head>
@@ -79,7 +81,13 @@
     <!-- Top Header -->
     <div class="top-bar">
       <div class="welcome-user-wrap">
-        <div class="user-avatar-badge" id="user-avatar-display">🏋️</div>
+        <div
+          class="user-avatar-badge clickable-avatar"
+          id="user-avatar-display"
+          title="Click for Profile & Cloud Scan"
+          role="button"
+          tabindex="0"
+        >🏋️</div>
         <div>
           <h1 id="welcome-title">Welcome!</h1>
           <p class="date-label" id="today-date">Loading date...</p>
@@ -89,7 +97,6 @@
 
       <div class="top-actions">
         <button type="button" id="theme-toggle-btn" class="icon-btn" title="Switch Dark/Light Mode">🌙 Dark</button>
-        <button type="button" id="open-cloud-sync-btn" class="icon-btn" title="Sync Across Devices">☁️ Sync</button>
         <span class="goal-badge" id="goal-badge">Weight Loss</span>
         <a href="history.html" class="icon-btn primary-soft">Weekly Summary</a>
         <a href="setup.html" class="icon-btn">Edit Profile</a>
@@ -258,14 +265,16 @@
       </div>
     </div>
 
-    <!-- Achievements & Badges Flex Shelf -->
-    <div class="tracker-card badges-shelf-card">
-      <div class="tracker-top">
-        <strong>🏅 Fitora Badges & Achievements</strong>
-        <span class="goal-badge" id="badges-unlocked-count">0 / 6 Unlocked</span>
+    <!-- Compact Fitora Badges Summary Link Card -->
+    <div class="tracker-card compact-badges-card">
+      <div>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <strong>🏅 Fitora Badges</strong>
+          <span class="goal-badge" id="badges-unlocked-count">0 / 12 Unlocked</span>
+        </div>
+        <div class="compact-badges-preview" id="home-badges-preview"></div>
       </div>
-      <div class="log-meta">Earn badges through daily consistency and flex them automatically to your Fitora Squad.</div>
-      <div class="badges-grid" id="home-badges-grid"></div>
+      <a href="badges.html" class="chip-btn primary" style="text-decoration: none;">View All Badges →</a>
     </div>
 
     <!-- Daily Logging Buttons -->
@@ -364,25 +373,30 @@
     </div>
   </div>
 
-  <!-- Cross-Device Cloud Sync Modal -->
+  <!-- Avatar Profile & Cloud Scan Modal -->
   <div class="modal-overlay" id="cloud-sync-modal">
     <div class="modal-box" style="max-width: 450px; text-align: left;">
-      <div class="summary-header-row" style="margin-bottom: 6px;">
-        <h2 style="margin: 0;">☁️ Cross-Device Account Sync</h2>
+      <div class="summary-header-row" style="margin-bottom: 8px;">
+        <h2 style="margin: 0;">👤 Profile & Cloud Sync</h2>
         <button type="button" class="link-btn" id="close-cloud-sync-btn">✕</button>
       </div>
-      <p class="plan-note" style="margin-bottom: 10px;">
-        Keep your progress identical across iPhone, Android, and Laptop when signing in with the same email.
-      </p>
+
+      <div class="profile-drawer-summary">
+        <strong id="profile-modal-name" style="font-size: 15px; display: block;">Athlete</strong>
+        <div class="log-meta" id="profile-modal-email">email@fitora.in</div>
+        <div class="log-meta" id="profile-modal-ffi" style="margin-top: 2px;">Fitora ID: FFI-...</div>
+        <div style="display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap;">
+          <a href="setup.html" class="chip-btn" style="text-decoration: none;">✏️ Edit Profile</a>
+          <button type="button" class="chip-btn primary" id="pull-cloud-now-btn">📡 Scan / Sync Cloud Data</button>
+        </div>
+      </div>
 
       <div class="form-group">
         <label for="firebase-db-url">Cloud Database URL (Firebase Realtime DB)</label>
         <input type="url" id="firebase-db-url" placeholder="https://fitora-fit-sync-default-rtdb.asia-southeast1.firebasedatabase.app" />
-        <small class="log-meta">Pre-configured via app code; override only if using a custom database.</small>
       </div>
-      <div style="display: flex; gap: 8px; margin-bottom: 14px;">
-        <button type="button" class="chip-btn primary" id="save-cloud-url-btn">Save & Sync Now</button>
-        <button type="button" class="chip-btn" id="pull-cloud-now-btn">Pull Latest from Cloud</button>
+      <div style="display: flex; gap: 8px; margin-bottom: 12px;">
+        <button type="button" class="chip-btn primary" id="save-cloud-url-btn">Save & Push Now</button>
       </div>
 
       <hr style="border-color: rgba(148,163,184,0.2); margin: 12px 0;" />
