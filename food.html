@@ -6,132 +6,191 @@
   <link rel="apple-touch-icon" href="./icon-192.png" />
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Fitora — Update Food</title>
+  <title>Fitora — Food & Nutrition Logger</title>
   <link rel="stylesheet" href="style.css" />
+  <style>
+    .custom-food-row-3 {
+      display: grid;
+      grid-template-columns: 120px 90px 1fr;
+      gap: 10px;
+    }
+    @media (max-width: 560px) {
+      .custom-food-row-3 {
+        grid-template-columns: 1fr 1fr;
+      }
+      .custom-food-row-3 > :last-child {
+        grid-column: 1 / -1;
+      }
+    }
+    .shared-tag {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(59, 130, 246, 0.16);
+      color: #60a5fa;
+      border: 1px solid rgba(59, 130, 246, 0.35);
+      margin-left: 6px;
+    }
+  </style>
 </head>
 <body class="dashboard-body">
   <div class="container wide">
+    <!-- Top Header -->
     <div class="top-bar">
       <div>
-        <h1>Fitora • Fuel & Food Log</h1>
-        <p class="date-label">Search everyday servings or grams, or log a custom meal</p>
+        <h1>Food & Nutrition Logger</h1>
+        <p class="date-label">Search database foods, add g/ml items, and share new foods with Fitora</p>
       </div>
-      <a href="home.html" class="icon-btn">← Back to Home</a>
-    </div>
-
-    <div class="summary-strip">
-      <div>
-        <span class="strip-label">Calories Taken Today</span>
-        <strong id="food-total-cal">0 kcal</strong>
-      </div>
-      <div>
-        <span class="strip-label">Protein Taken Today</span>
-        <strong id="food-total-protein">0.0 g</strong>
+      <div class="top-actions">
+        <button type="button" id="theme-toggle-btn" class="icon-btn" title="Switch Dark/Light Mode">🌙 Dark</button>
+        <a href="home.html" class="icon-btn">← Back to Today</a>
       </div>
     </div>
 
-    <!-- Search & Select Food -->
+    <!-- Today's Food Totals Strip -->
+    <div class="kpi-grid" style="grid-template-columns: repeat(2, 1fr); margin-bottom: 18px;">
+      <div class="kpi-card">
+        <span class="kpi-label">Calories Taken Today</span>
+        <strong class="kpi-value" id="food-total-cal">0 kcal</strong>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Protein Taken Today</span>
+        <strong class="kpi-value purple" id="food-total-protein">0 g</strong>
+      </div>
+    </div>
+
+    <!-- Search & Select Preset / Shared Food -->
     <div class="plan-box" style="margin-top: 0;">
-      <h3>Search Food Database</h3>
+      <h3>🔍 Search Foods (Database, Personal & Shared)</h3>
+      <p class="plan-note">
+        Tap any food to choose servings, grams (g), or milliliters (ml) and log it to today's meals.
+      </p>
+
       <div class="form-group">
-        <label for="food-search">Search by food name</label>
-        <input type="text" id="food-search" placeholder="e.g. roti, rice, chicken, dal, egg, paneer..." autocomplete="off" />
+        <input
+          type="text"
+          id="food-search"
+          placeholder="Search foods (e.g. rice, tea, milk, paneer, ice cream)..."
+          autocomplete="off"
+        />
       </div>
 
-      <div id="food-results" class="search-results"></div>
+      <div id="food-results" class="food-results-list"></div>
 
-      <form id="preset-food-form" class="selected-box" style="display: none;">
-        <div class="selected-header">
+      <!-- Selected Food Quantity Form -->
+      <form id="preset-food-form" style="display: none; margin-top: 12px;">
+        <div class="selected-food-banner">
           <div>
-            <strong id="selected-food-name">Food Item</strong>
-            <div class="selected-nutrition" id="selected-food-info"></div>
+            <strong id="selected-food-name">Selected Food</strong>
+            <div class="log-meta" id="selected-food-info"></div>
           </div>
-          <button type="button" class="link-btn" id="clear-selection-btn">Change</button>
+          <button type="button" class="link-btn" id="clear-selection-btn">Change Food</button>
         </div>
 
         <div class="row-2">
           <div class="form-group">
-            <label for="food-unit">Unit</label>
-            <select id="food-unit">
-              <option value="serving">Servings</option>
-              <option value="grams">Grams (g)</option>
-            </select>
+            <label for="food-unit">Measure By</label>
+            <select id="food-unit"></select>
           </div>
           <div class="form-group">
             <label for="food-qty" id="qty-label">Quantity</label>
-            <input type="number" id="food-qty" min="0.1" step="0.1" value="1" required />
+            <input type="number" id="food-qty" step="0.1" min="0.1" value="1" required />
           </div>
         </div>
 
         <div class="form-group">
-          <label for="food-meal">Meal Slot</label>
+          <label for="food-meal">Meal</label>
           <select id="food-meal">
             <option value="Breakfast">Breakfast</option>
             <option value="Lunch">Lunch</option>
-            <option value="Snack">Snack</option>
+            <option value="Snacks">Snacks</option>
             <option value="Dinner">Dinner</option>
           </select>
         </div>
 
-        <div class="live-preview" id="food-preview">
+        <div class="calc-preview" id="food-preview">
           Auto-calculated: <strong>0 kcal</strong> | <strong>0 g protein</strong>
         </div>
 
-        <button type="submit" class="btn">+ Add Food to Fitora Log</button>
+        <button type="submit" class="btn">+ Log Food to Today</button>
       </form>
     </div>
 
-    <!-- Add Custom Food -->
+    <!-- Add Custom Food (Supports Grams 'g' & Milliliters 'ml' + Shared DB) -->
     <div class="plan-box">
-      <h3>Add Custom Food</h3>
+      <h3>➕ Add Custom Food (Grams & Milliliters)</h3>
+      <p class="plan-note">
+        Great for tea, coffee, milk, shakes, ice cream, or home dishes. Enter nutrition for the amount in <strong>g</strong> or <strong>ml</strong>.
+      </p>
+
       <form id="custom-food-form">
-        <div class="row-2">
-          <div class="form-group">
-            <label for="custom-name">Food Name</label>
-            <input type="text" id="custom-name" placeholder="e.g. Homemade Poha" required />
-          </div>
-          <div class="form-group">
-            <label for="custom-grams">Weight (g)</label>
-            <input type="number" id="custom-grams" value="100" min="1" step="1" required />
-          </div>
+        <div class="form-group">
+          <label for="custom-name">Food / Drink Name</label>
+          <input
+            type="text"
+            id="custom-name"
+            placeholder="e.g. Masala Chai, Vanilla Ice Cream, Cold Coffee"
+            required
+          />
         </div>
 
-        <div class="row-3">
+        <div class="custom-food-row-3">
           <div class="form-group">
-            <label for="custom-cal">Calories (kcal)</label>
-            <input type="number" id="custom-cal" min="0" step="1" required />
+            <label for="custom-unit-type">Unit</label>
+            <select id="custom-unit-type">
+              <option value="g" selected>Grams (g)</option>
+              <option value="ml">Milliliters (ml)</option>
+            </select>
           </div>
           <div class="form-group">
-            <label for="custom-protein">Protein (g)</label>
-            <input type="number" id="custom-protein" min="0" step="0.1" required />
+            <label for="custom-grams" id="custom-amount-label">Amount (g)</label>
+            <input type="number" id="custom-grams" step="1" min="1" value="100" required />
           </div>
           <div class="form-group">
             <label for="custom-meal">Meal</label>
             <select id="custom-meal">
               <option value="Breakfast">Breakfast</option>
               <option value="Lunch">Lunch</option>
-              <option value="Snack">Snack</option>
+              <option value="Snacks" selected>Snacks</option>
               <option value="Dinner">Dinner</option>
             </select>
           </div>
         </div>
 
+        <div class="row-2">
+          <div class="form-group">
+            <label for="custom-cal">Calories (kcal)</label>
+            <input type="number" id="custom-cal" step="0.1" min="0" placeholder="e.g. 120" required />
+          </div>
+          <div class="form-group">
+            <label for="custom-protein">Protein (g)</label>
+            <input type="number" id="custom-protein" step="0.1" min="0" placeholder="e.g. 3.5" required />
+          </div>
+        </div>
+
         <div class="checkbox-row">
           <input type="checkbox" id="save-custom-db" checked />
-          <label for="save-custom-db" style="margin: 0; font-weight: 500;">Save to my personal food list</label>
+          <label for="save-custom-db" style="margin: 0; font-weight: 500;">
+            Save to my personal list & share in Fitora food database so others can reuse it
+          </label>
         </div>
 
         <button type="submit" class="btn btn-secondary">+ Save & Log Custom Food</button>
       </form>
     </div>
 
-    <!-- Today's Food Log -->
-    <div class="log-section">
-      <h3>Today's Meals</h3>
-      <div id="food-log-list" class="log-list"></div>
+    <!-- Today's Logged Meals -->
+    <div class="plan-box">
+      <h3>🍽️ Today's Meals</h3>
+      <div id="food-log-list" class="log-list">
+        <p class="empty-msg">No foods logged yet today.</p>
+      </div>
     </div>
   </div>
 
+  <script src="food_db.js"></script>
   <script src="data.js"></script>
   <script src="app.js"></script>
 </body>

@@ -125,7 +125,7 @@ function applyWeightUpdate(users, email, newWeight, recalcTargets = true) {
 }
 
 // ==========================================
-// 1. SESSION, CLOUD SYNC, 12 BADGES & AUTH HELPERS
+// 1. SESSION, CLOUD SYNC, NOTIFICATIONS & 12 BADGES
 // ==========================================
 const FITORA_APP_URL = "https://sarthakcode6090.github.io/fitora/";
 const DEFAULT_FITORA_CLOUD_URL = "https://fitora-fit-sync-default-rtdb.asia-southeast1.firebasedatabase.app";
@@ -317,6 +317,172 @@ async function fetchAcceptedLinksFromCloud(myFfiId) {
   } catch (e) {
     return [];
   }
+}
+
+// Centralized Notification Builder (Squad Requests + Extensible for Future Alerts)
+async function buildAllNotifications(email, userObj) {
+  const items = [];
+  if (!userObj) return items;
+
+  const ffiId = ensureUserFitoraId(getAllUsers(), email);
+  const requests = await fetchIncomingFriendRequests(ffiId);
+
+  requests.forEach((req) => {
+    items.push({
+      id: `req_${req.id}`,
+      kind: "friend_request",
+      sender: req,
+      title: `${req.name || "Fitora User"} sent a squad request`,
+      meta: `${req.id} • ${(Number(req.steps) || 0).toLocaleString()} steps • ${Number(req.calBurned) || 0} kcal burned`
+    });
+  });
+
+  // Future notification types (weight check-ins, calorie reminders, badge milestones) can be pushed here.
+  return items;
+}
+
+function bindNotificationBell({ bellBtnId, countPillId, panelId, listId, countLabelId, closeBtnId, activeUser, onChanged }) {
+  const bellBtn = document.getElementById(bellBtnId);
+  const countPill = document.getElementById(countPillId);
+  const panel = document.getElementById(panelId);
+  const listEl = document.getElementById(listId);
+  const countLabel = document.getElementById(countLabelId);
+  const closeBtn = document.getElementById(closeBtnId);
+
+  if (!bellBtn || !panel || !listEl) return async () => {};
+
+  let isOpen = false;
+
+  function syncPanelVisibility() {
+    panel.style.display = isOpen ? "block" : "none";
+  }
+
+  bellBtn.addEventListener("click", () => {
+    isOpen = !isOpen;
+    syncPanelVisibility();
+  });
+
+  if (closeBtn) {
+    closeBtn.addEventListener("click", () => {
+      isOpen = false;
+      syncPanelVisibility();
+    });
+  }
+
+  async function refreshBell() {
+    const freshUsers = getAllUsers();
+    const userObj = freshUsers[activeUser];
+    if (!userObj) return;
+
+    const myFfi = ensureUserFitoraId(freshUsers, activeUser);
+    const accepted = await fetchAcceptedLinksFromCloud(myFfi);
+    if (accepted.length) {
+      if (!Array.isArray(userObj.friends)) userObj.friends = [];
+      let addedNew = false;
+      accepted.forEach((friendSnap) => {
+        if (!userObj.friends.some((f) => f.id === friendSnap.id)) {
+          userObj.friends.push({
+            id: friendSnap.id,
+            name: String(friendSnap.name || "Friend"),
+            avatar: friendSnap.avatar || "🏃",
+            photo: "",
+            steps: Number(friendSnap.steps) || 0,
+            calBurned: Number(friendSnap.calBurned) || 0,
+            calTaken: Number(friendSnap.calTaken) || 0,
+            workouts: Number(friendSnap.workouts) || 0,
+            inRange: Boolean(friendSnap.inRange),
+            improvement: Number(friendSnap.improvement) || 0,
+            badges: Array.isArray(friendSnap.badges) ? friendSnap.badges : []
+          });
+          addedNew = true;
+        }
+      });
+      if (addedNew) saveAllUsers(freshUsers);
+    }
+
+    const notifications = await buildAllNotifications(activeUser, getAllUsers()[activeUser]);
+    const total = notifications.length;
+
+    if (countPill) {
+      countPill.textContent = String(total);
+      countPill.classList.toggle("has-requests", total > 0);
+    }
+    if (countLabel) {
+      countLabel.textContent = `${total} ${total === 1 ? "Alert" : "Alerts"}`;
+    }
+
+    listEl.innerHTML = "";
+    if (total === 0) {
+      listEl.innerHTML = `<p class="empty-msg">No new notifications right now.</p>`;
+      return;
+    }
+
+    notifications.forEach((n) => {
+      const row = document.createElement("div");
+      row.className = "request-item-row";
+
+      if (n.kind === "friend_request") {
+        const req = n.sender;
+        const badgesHtml = (req.badges && req.badges.length)
+          ? `<div class="friend-badge-row">${req.badges.map((b) => `<span class="mini-flex-badge">${b}</span>`).join("")}</div>`
+          : "";
+
+        row.innerHTML = `
+          <div style="display:flex; align-items:center; gap:10px; flex:1; min-width:200px;">
+            <div class="user-avatar-badge" style="width:38px; height:38px; font-size:18px;">${req.avatar || "🏃"}</div>
+            <div>
+              <strong>${n.title}</strong>
+              <div class="log-meta">${n.meta}</div>
+              ${badgesHtml}
+            </div>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button type="button" class="chip-btn primary accept-bell-req">✓ Accept</button>
+            <button type="button" class="delete-btn reject-bell-req">✕ Reject</button>
+          </div>
+        `;
+
+        row.querySelector(".accept-bell-req").addEventListener("click", async () => {
+          const updated = getAllUsers();
+          if (!Array.isArray(updated[activeUser].friends)) updated[activeUser].friends = [];
+          const idx = updated[activeUser].friends.findIndex((f) => f.id === req.id);
+          const entry = {
+            id: req.id,
+            name: String(req.name || "Friend"),
+            avatar: req.avatar || "🏃",
+            photo: "",
+            steps: Number(req.steps) || 0,
+            calBurned: Number(req.calBurned) || 0,
+            calTaken: Number(req.calTaken) || 0,
+            workouts: Number(req.workouts) || 0,
+            inRange: Boolean(req.inRange),
+            improvement: Number(req.improvement) || 0,
+            badges: Array.isArray(req.badges) ? req.badges : []
+          };
+          if (idx >= 0) updated[activeUser].friends[idx] = entry;
+          else updated[activeUser].friends.push(entry);
+          saveAllUsers(updated);
+
+          const mySnap = buildPublicSquadSnapshot(activeUser, getAllUsers()[activeUser]);
+          await recordMutualAcceptanceInCloud(mySnap, req.id);
+          await removeFriendRequestInCloud(myFfi, req.id);
+          await refreshBell();
+          if (typeof onChanged === "function") onChanged();
+        });
+
+        row.querySelector(".reject-bell-req").addEventListener("click", async () => {
+          await removeFriendRequestInCloud(myFfi, req.id);
+          await refreshBell();
+          if (typeof onChanged === "function") onChanged();
+        });
+      }
+
+      listEl.appendChild(row);
+    });
+  }
+
+  refreshBell();
+  return refreshBell;
 }
 
 function saveAllUsers(users) {
@@ -884,27 +1050,24 @@ function formatReadableDate(dateKey) {
 
 function normalizeDayLog(rawLog) {
   const src = rawLog && typeof rawLog === "object" ? rawLog : {};
-  return {
-    foods: Array.isArray(src.foods) ? src.foods : [],
-    exercises: Array.isArray(src.exercises) ? src.exercises : [],
-    waterMl: Number(src.waterMl) || 0,
-    steps: Number(src.steps) || 0,
-  };
+  if (!Array.isArray(src.foods)) src.foods = [];
+  if (!Array.isArray(src.exercises)) src.exercises = [];
+  src.waterMl = Number(src.waterMl) || 0;
+  src.steps = Number(src.steps) || 0;
+  return src;
 }
 
 function getLogForDate(users, email, dateKey, createIfMissing = true) {
   if (!users[email].logs || typeof users[email].logs !== "object") {
     users[email].logs = {};
   }
-  if (!users[email].logs[dateKey] && createIfMissing) {
+  if (!users[email].logs[dateKey]) {
+    if (!createIfMissing) return { key: dateKey, log: null };
     users[email].logs[dateKey] = { foods: [], exercises: [], waterMl: 0, steps: 0 };
     saveAllUsers(users);
   }
-  const existing = users[email].logs[dateKey] || null;
-  return {
-    key: dateKey,
-    log: existing ? normalizeDayLog(existing) : null,
-  };
+  const logRef = normalizeDayLog(users[email].logs[dateKey]);
+  return { key: dateKey, log: logRef };
 }
 
 function getTodayLog(users, email) {
@@ -936,6 +1099,16 @@ if (todayDateEl) {
       })
       .catch(() => {});
   }
+
+  bindNotificationBell({
+    bellBtnId: "home-bell-btn",
+    countPillId: "home-bell-count",
+    panelId: "home-notif-panel",
+    listId: "home-notif-list",
+    countLabelId: "home-notif-count-label",
+    closeBtnId: "close-home-notif-btn",
+    activeUser
+  });
 
   const logoutBtn = document.getElementById("logout-btn");
   if (logoutBtn) {
@@ -1505,12 +1678,109 @@ if (foodSearchInput) {
   const previewEl = document.getElementById("food-preview");
   const listEl = document.getElementById("food-log-list");
 
+  const customUnitTypeEl = document.getElementById("custom-unit-type");
+  const customAmountLabelEl = document.getElementById("custom-amount-label");
+  const customAmountInputEl = document.getElementById("custom-grams");
+
   let selectedFood = null;
+  let sharedFoodsCache = [];
+
+  function normalizeMeasureUnit(unit) {
+    return String(unit || "g").toLowerCase() === "ml" ? "ml" : "g";
+  }
+
+  function makeSharedFoodKey(name, measureUnit = "g") {
+    const clean = `${String(name || "").trim().toLowerCase()}_${normalizeMeasureUnit(measureUnit)}`;
+    return clean.replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "food_item";
+  }
+
+  function loadSharedFoodsLocal() {
+    try {
+      const raw = JSON.parse(localStorage.getItem("fitora_shared_foods_cache") || "[]");
+      return Array.isArray(raw) ? raw : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveSharedFoodsLocal(arr) {
+    localStorage.setItem("fitora_shared_foods_cache", JSON.stringify(arr));
+  }
+
+  async function pushSharedFoodToCloud(foodObj) {
+    const dbUrl = getCloudDbUrl();
+    if (!dbUrl || !foodObj || !foodObj.name) return;
+    const mUnit = normalizeMeasureUnit(foodObj.measureUnit);
+    const key = makeSharedFoodKey(foodObj.name, mUnit);
+    const payload = {
+      name: foodObj.name.trim(),
+      cal100: Number(foodObj.cal100) || 0,
+      protein100: Number(foodObj.protein100) || 0,
+      unitName: mUnit === "ml" ? "Milliliters" : "Servings",
+      servingGrams: Number(foodObj.servingGrams) || 100,
+      measureUnit: mUnit,
+      defaultUnit: "grams",
+      sharedBy: activeUser || "fitora-user",
+      updatedAt: Date.now()
+    };
+
+    try {
+      await fetch(`${dbUrl}/fitora_shared_foods/${encodeURIComponent(key)}.json`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+    } catch (e) {}
+  }
+
+  async function pullSharedFoodsFromCloud() {
+    const dbUrl = getCloudDbUrl();
+    if (!dbUrl) return [];
+    try {
+      const res = await fetch(`${dbUrl}/fitora_shared_foods.json`);
+      if (!res.ok) return [];
+      const data = await res.json();
+      if (!data || typeof data !== "object") return [];
+      const list = Object.values(data)
+        .filter((item) => item && item.name)
+        .sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
+      sharedFoodsCache = list;
+      saveSharedFoodsLocal(list);
+      return list;
+    } catch (e) {
+      return [];
+    }
+  }
 
   function getCombinedFoodDB() {
     const freshUsers = getAllUsers();
-    const savedCustom = (freshUsers[activeUser] && freshUsers[activeUser].customFoods) || [];
-    return [...savedCustom, ...(typeof FOOD_DB !== "undefined" ? FOOD_DB : [])];
+    const savedCustom = ((freshUsers[activeUser] && freshUsers[activeUser].customFoods) || []).map((f) => ({
+      ...f,
+      sourceTag: "Personal",
+      measureUnit: normalizeMeasureUnit(f.measureUnit)
+    }));
+    const baseDb = (typeof FOOD_DB !== "undefined" && Array.isArray(FOOD_DB) ? FOOD_DB : []).map((f) => ({
+      ...f,
+      sourceTag: "",
+      measureUnit: normalizeMeasureUnit(f.measureUnit)
+    }));
+    const sharedList = (sharedFoodsCache.length ? sharedFoodsCache : loadSharedFoodsLocal()).map((f) => ({
+      ...f,
+      sourceTag: "Shared",
+      measureUnit: normalizeMeasureUnit(f.measureUnit)
+    }));
+
+    const seen = new Set();
+    const merged = [];
+    [...savedCustom, ...sharedList, ...baseDb].forEach((item) => {
+      const mUnit = normalizeMeasureUnit(item.measureUnit);
+      const dedupeKey = `${String(item.name || "").trim().toLowerCase()}_${mUnit}`;
+      if (!seen.has(dedupeKey)) {
+        seen.add(dedupeKey);
+        merged.push({ ...item, measureUnit: mUnit });
+      }
+    });
+    return merged;
   }
 
   function renderSearchResults(filterText = "") {
@@ -1518,27 +1788,30 @@ if (foodSearchInput) {
     const allFoods = getCombinedFoodDB();
     const filtered = query
       ? allFoods.filter((f) => f.name.toLowerCase().includes(query))
-      : allFoods.slice(0, 12);
+      : allFoods.slice(0, 14);
 
     resultsEl.innerHTML = "";
     if (filtered.length === 0) {
-      resultsEl.innerHTML = `<p class="empty-msg" style="padding: 8px 0;">No match found — add it in Custom Food below.</p>`;
+      resultsEl.innerHTML = `<p class="empty-msg" style="padding: 8px 0;">No match found — add it in Custom Food below (in g or ml).</p>`;
       return;
     }
 
     filtered.forEach((item) => {
-      const uName = item.unitName || "Servings";
+      const mUnit = normalizeMeasureUnit(item.measureUnit);
+      const uName = item.unitName || (mUnit === "ml" ? "Milliliters" : "Servings");
       const singularUnit = uName.replace(/s$/, "");
-      const servingCal = Math.round((item.cal100 / 100) * item.servingGrams);
-      const servingProt = ((item.protein100 / 100) * item.servingGrams).toFixed(1);
+      const servingSize = Number(item.servingGrams) || 100;
+      const servingCal = Math.round(((Number(item.cal100) || 0) / 100) * servingSize);
+      const servingProt = (((Number(item.protein100) || 0) / 100) * servingSize).toFixed(1);
+      const tagHtml = item.sourceTag === "Shared" ? `<span class="shared-tag">Shared</span>` : "";
 
       const card = document.createElement("div");
       card.className = "food-result-item";
       card.innerHTML = `
-        <div class="food-result-title">${item.name}</div>
+        <div class="food-result-title">${item.name}${tagHtml}</div>
         <div class="food-result-meta">
-          <strong>1 ${singularUnit} (${item.servingGrams}g):</strong> ${servingCal} kcal, ${servingProt}g protein
-           |  <strong>Per 100g:</strong> ${item.cal100} kcal, ${item.protein100}g protein
+          <strong>1 ${singularUnit} (${servingSize}${mUnit}):</strong> ${servingCal} kcal, ${servingProt}g protein
+           |  <strong>Per 100${mUnit}:</strong> ${Number(item.cal100) || 0} kcal, ${Number(item.protein100) || 0}g protein
         </div>
       `;
       card.addEventListener("click", () => selectFoodItem(item));
@@ -1547,20 +1820,25 @@ if (foodSearchInput) {
   }
 
   function selectFoodItem(item) {
-    selectedFood = item;
-    const uName = item.unitName || "Servings";
+    selectedFood = {
+      ...item,
+      measureUnit: normalizeMeasureUnit(item.measureUnit),
+      servingGrams: Number(item.servingGrams) || 100
+    };
+    const mUnit = selectedFood.measureUnit;
+    const uName = selectedFood.unitName || (mUnit === "ml" ? "Milliliters" : "Servings");
     const singularUnit = uName.replace(/s$/, "");
-    const servingCal = Math.round((item.cal100 / 100) * item.servingGrams);
+    const servingCal = Math.round(((Number(selectedFood.cal100) || 0) / 100) * selectedFood.servingGrams);
 
-    selectedNameEl.textContent = item.name;
-    selectedInfoEl.textContent = `1 ${singularUnit} ≈ ${item.servingGrams}g (${servingCal} kcal) • Per 100g: ${item.cal100} kcal, ${item.protein100}g protein`;
+    selectedNameEl.textContent = selectedFood.name;
+    selectedInfoEl.textContent = `1 ${singularUnit} ≈ ${selectedFood.servingGrams}${mUnit} (${servingCal} kcal) • Per 100${mUnit}: ${Number(selectedFood.cal100) || 0} kcal, ${Number(selectedFood.protein100) || 0}g protein`;
 
     unitSelect.innerHTML = `
-      <option value="serving">${uName} (${item.servingGrams}g each)</option>
-      <option value="grams">Grams (g)</option>
+      <option value="serving">${uName} (${selectedFood.servingGrams}${mUnit} each)</option>
+      <option value="grams">${mUnit === "ml" ? "Milliliters (ml)" : "Grams (g)"}</option>
     `;
 
-    unitSelect.value = item.defaultUnit === "grams" ? "grams" : "serving";
+    unitSelect.value = selectedFood.defaultUnit === "grams" ? "grams" : "serving";
     resultsEl.style.display = "none";
     presetFoodForm.style.display = "block";
     syncUnitInputs();
@@ -1568,9 +1846,10 @@ if (foodSearchInput) {
 
   function syncUnitInputs() {
     if (!selectedFood) return;
-    const uName = selectedFood.unitName || "Servings";
+    const mUnit = normalizeMeasureUnit(selectedFood.measureUnit);
+    const uName = selectedFood.unitName || (mUnit === "ml" ? "Milliliters" : "Servings");
     if (unitSelect.value === "grams") {
-      qtyLabel.textContent = "Weight (g)";
+      qtyLabel.textContent = mUnit === "ml" ? "Volume (ml)" : "Weight (g)";
       qtyInput.value = Math.round(selectedFood.servingGrams);
     } else {
       qtyLabel.textContent = `No. of ${uName}`;
@@ -1587,17 +1866,25 @@ if (foodSearchInput) {
       return;
     }
 
-    const uName = selectedFood.unitName || "Servings";
-    const totalGrams = unitSelect.value === "grams" ? val : val * selectedFood.servingGrams;
-    const totalCal = Math.round((selectedFood.cal100 / 100) * totalGrams);
-    const totalProt = ((selectedFood.protein100 / 100) * totalGrams).toFixed(1);
+    const mUnit = normalizeMeasureUnit(selectedFood.measureUnit);
+    const uName = selectedFood.unitName || (mUnit === "ml" ? "Milliliters" : "Servings");
+    const totalAmount = unitSelect.value === "grams" ? val : val * selectedFood.servingGrams;
+    const totalCal = Math.round(((Number(selectedFood.cal100) || 0) / 100) * totalAmount);
+    const totalProt = (((Number(selectedFood.protein100) || 0) / 100) * totalAmount).toFixed(1);
 
     const amountText =
       unitSelect.value === "grams"
-        ? `${Math.round(totalGrams)}g`
-        : `${val} ${uName} (~${Math.round(totalGrams)}g)`;
+        ? `${Math.round(totalAmount)}${mUnit}`
+        : `${val} ${uName} (~${Math.round(totalAmount)}${mUnit})`;
 
     previewEl.innerHTML = `<strong>${amountText}</strong> → <strong>${totalCal} kcal</strong> | <strong>${totalProt} g protein</strong>`;
+  }
+
+  if (customUnitTypeEl && customAmountLabelEl) {
+    customUnitTypeEl.addEventListener("change", () => {
+      const u = normalizeMeasureUnit(customUnitTypeEl.value);
+      customAmountLabelEl.textContent = u === "ml" ? "Volume (ml)" : "Amount (g)";
+    });
   }
 
   foodSearchInput.addEventListener("input", () => {
@@ -1619,8 +1906,8 @@ if (foodSearchInput) {
     const freshUsers = getAllUsers();
     const { log } = getTodayLog(freshUsers, activeUser);
 
-    const totalCal = log.foods.reduce((s, f) => s + Number(f.calories), 0);
-    const totalProt = log.foods.reduce((s, f) => s + Number(f.protein), 0);
+    const totalCal = log.foods.reduce((s, f) => s + (Number(f.calories) || 0), 0);
+    const totalProt = log.foods.reduce((s, f) => s + (Number(f.protein) || 0), 0);
 
     document.getElementById("food-total-cal").textContent = `${Math.round(totalCal)} kcal`;
     document.getElementById("food-total-protein").textContent = `${totalProt.toFixed(1)} g`;
@@ -1632,7 +1919,12 @@ if (foodSearchInput) {
 
     listEl.innerHTML = "";
     log.foods.forEach((item, index) => {
-      const qtyTag = item.amountLabel ? `${item.amountLabel} • ` : item.grams ? `${Math.round(item.grams)}g • ` : "";
+      const mUnit = normalizeMeasureUnit(item.measureUnit);
+      const qtyTag = item.amountLabel
+        ? `${item.amountLabel} • `
+        : item.grams
+        ? `${Math.round(item.grams)}${mUnit} • `
+        : "";
       const row = document.createElement("div");
       row.className = "log-item";
       row.innerHTML = `
@@ -1654,6 +1946,7 @@ if (foodSearchInput) {
         const updatedUsers = getAllUsers();
         const { log: updatedLog } = getTodayLog(updatedUsers, activeUser);
         updatedLog.foods.splice(idx, 1);
+        updatedUsers[activeUser].logs[getTodayKey()] = updatedLog;
         saveAllUsers(updatedUsers);
         renderFoodLog();
       });
@@ -1668,25 +1961,28 @@ if (foodSearchInput) {
     const meal = document.getElementById("food-meal").value;
     if (val <= 0) return;
 
-    const uName = selectedFood.unitName || "Servings";
-    const totalGrams = unitSelect.value === "grams" ? val : val * selectedFood.servingGrams;
-    const totalCal = Math.round((selectedFood.cal100 / 100) * totalGrams);
-    const totalProt = Number(((selectedFood.protein100 / 100) * totalGrams).toFixed(1));
+    const mUnit = normalizeMeasureUnit(selectedFood.measureUnit);
+    const uName = selectedFood.unitName || (mUnit === "ml" ? "Milliliters" : "Servings");
+    const totalAmount = unitSelect.value === "grams" ? val : val * selectedFood.servingGrams;
+    const totalCal = Math.round(((Number(selectedFood.cal100) || 0) / 100) * totalAmount);
+    const totalProt = Number((((Number(selectedFood.protein100) || 0) / 100) * totalAmount).toFixed(1));
     const amountLabel =
       unitSelect.value === "grams"
-        ? `${Math.round(totalGrams)}g`
-        : `${val} ${uName} (${Math.round(totalGrams)}g)`;
+        ? `${Math.round(totalAmount)}${mUnit}`
+        : `${val} ${uName} (${Math.round(totalAmount)}${mUnit})`;
 
     const freshUsers = getAllUsers();
     const { log } = getTodayLog(freshUsers, activeUser);
     log.foods.push({
       name: selectedFood.name,
-      grams: Math.round(totalGrams),
+      grams: Math.round(totalAmount),
+      measureUnit: mUnit,
       amountLabel,
       meal,
       calories: totalCal,
       protein: totalProt,
     });
+    freshUsers[activeUser].logs[getTodayKey()] = log;
     saveAllUsers(freshUsers);
 
     selectedFood = null;
@@ -1697,45 +1993,84 @@ if (foodSearchInput) {
     renderFoodLog();
   });
 
-  document.getElementById("custom-food-form").addEventListener("submit", (e) => {
+  document.getElementById("custom-food-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const name = document.getElementById("custom-name").value.trim();
-    const grams = Number(document.getElementById("custom-grams").value) || 100;
-    const calories = Number(document.getElementById("custom-cal").value);
-    const protein = Number(document.getElementById("custom-protein").value);
+    const mUnit = normalizeMeasureUnit(customUnitTypeEl ? customUnitTypeEl.value : "g");
+    const amount = Number(customAmountInputEl ? customAmountInputEl.value : 100) || 100;
+    const calories = Number(document.getElementById("custom-cal").value) || 0;
+    const protein = Number(document.getElementById("custom-protein").value) || 0;
     const meal = document.getElementById("custom-meal").value;
     const saveToDb = document.getElementById("save-custom-db").checked;
 
     const freshUsers = getAllUsers();
     const { log } = getTodayLog(freshUsers, activeUser);
-    log.foods.push({ name, grams, amountLabel: `${grams}g`, meal, calories, protein });
+    log.foods.push({
+      name,
+      grams: amount,
+      measureUnit: mUnit,
+      amountLabel: `${amount}${mUnit}`,
+      meal,
+      calories,
+      protein
+    });
+    freshUsers[activeUser].logs[getTodayKey()] = log;
 
     if (saveToDb) {
-      if (!freshUsers[activeUser].customFoods) freshUsers[activeUser].customFoods = [];
+      const cal100 = Number(((calories / amount) * 100).toFixed(1));
+      const protein100 = Number(((protein / amount) * 100).toFixed(1));
+
+      if (!Array.isArray(freshUsers[activeUser].customFoods)) {
+        freshUsers[activeUser].customFoods = [];
+      }
       const exists = freshUsers[activeUser].customFoods.some(
-        (f) => f.name.toLowerCase() === name.toLowerCase()
+        (f) => f.name.toLowerCase() === name.toLowerCase() && normalizeMeasureUnit(f.measureUnit) === mUnit
       );
       if (!exists) {
         freshUsers[activeUser].customFoods.unshift({
           name,
-          cal100: Math.round((calories / grams) * 100),
-          protein100: Number(((protein / grams) * 100).toFixed(1)),
-          unitName: "Servings",
-          servingGrams: grams,
+          cal100,
+          protein100,
+          unitName: mUnit === "ml" ? "Milliliters" : "Servings",
+          servingGrams: amount,
+          measureUnit: mUnit,
           defaultUnit: "grams",
         });
       }
+
+      const sharedItem = {
+        name,
+        cal100,
+        protein100,
+        unitName: mUnit === "ml" ? "Milliliters" : "Servings",
+        servingGrams: amount,
+        measureUnit: mUnit,
+        defaultUnit: "grams",
+        updatedAt: Date.now()
+      };
+      const existingShared = loadSharedFoodsLocal().filter(
+        (x) => makeSharedFoodKey(x.name, x.measureUnit) !== makeSharedFoodKey(name, mUnit)
+      );
+      sharedFoodsCache = [sharedItem, ...existingShared];
+      saveSharedFoodsLocal(sharedFoodsCache);
+      await pushSharedFoodToCloud(sharedItem);
     }
 
     saveAllUsers(freshUsers);
     e.target.reset();
-    document.getElementById("custom-grams").value = 100;
+    if (customUnitTypeEl) customUnitTypeEl.value = "g";
+    if (customAmountLabelEl) customAmountLabelEl.textContent = "Amount (g)";
+    if (customAmountInputEl) customAmountInputEl.value = 100;
     renderSearchResults(foodSearchInput.value);
     renderFoodLog();
   });
 
+  sharedFoodsCache = loadSharedFoodsLocal();
   renderSearchResults("");
   renderFoodLog();
+  pullSharedFoodsFromCloud().then(() => {
+    if (!selectedFood) renderSearchResults(foodSearchInput.value);
+  });
 }
 
 // ==========================================
@@ -1749,7 +2084,12 @@ if (exSearchInput) {
     window.location.href = "index.html";
   }
 
-  const userWeight = (users[activeUser].profile && users[activeUser].profile.weight) || 70;
+  function getActiveUserWeight() {
+    const fresh = getAllUsers();
+    const w = fresh[activeUser] && fresh[activeUser].profile && Number(fresh[activeUser].profile.weight);
+    return w && w > 0 ? w : 70;
+  }
+
   const resultsEl = document.getElementById("ex-results");
   const presetExForm = document.getElementById("preset-ex-form");
   const selectedNameEl = document.getElementById("selected-ex-name");
@@ -1761,10 +2101,29 @@ if (exSearchInput) {
   const listEl = document.getElementById("ex-log-list");
   const musclesEl = document.getElementById("muscles-worked-list");
 
+  const customExFormEl = document.getElementById("custom-ex-form");
+  const customExMinsEl = document.getElementById("custom-ex-mins");
+  const customExCalEl = document.getElementById("custom-ex-cal");
+
   let selectedEx = null;
 
   function calcBurn(met, mins) {
-    return Math.round(met * userWeight * (mins / 60));
+    const weightKg = getActiveUserWeight();
+    const safeMet = Number(met) || 4.0;
+    const safeMins = Math.max(0, Number(mins) || 0);
+    return Math.round(safeMet * weightKg * (safeMins / 60));
+  }
+
+  function syncCustomExEstimate() {
+    if (!customExMinsEl || !customExCalEl) return;
+    const mins = Math.max(0, Number(customExMinsEl.value) || 0);
+    const suggested = mins > 0 ? calcBurn(5.0, mins) : 0;
+    customExCalEl.placeholder = suggested > 0 ? `Auto est: ~${suggested} kcal` : "e.g. 120";
+  }
+
+  if (customExMinsEl) {
+    customExMinsEl.addEventListener("input", syncCustomExEstimate);
+    syncCustomExEstimate();
   }
 
   const tmForm = document.getElementById("treadmill-ex-form");
@@ -1915,11 +2274,12 @@ if (exSearchInput) {
   }
 
   function calculateTreadmillStats() {
-    const mins = Number(tmMinsEl.value) || 0;
-    const speedKmh = Number(tmSpeedEl.value) || 0;
+    const weightKg = getActiveUserWeight();
+    const mins = Math.max(0, Number(tmMinsEl.value) || 0);
+    const speedKmh = Math.max(0, Number(tmSpeedEl.value) || 0);
     const inclinePct = Math.max(0, Number(tmInclineEl.value) || 0);
-    const manualDist = Number(tmDistEl.value) || 0;
-    const manualCal = Number(tmCalOverrideEl.value) || 0;
+    const manualDist = Math.max(0, Number(tmDistEl.value) || 0);
+    const manualCal = Math.max(0, Number(tmCalOverrideEl.value) || 0);
 
     if (mins <= 0) {
       return { distanceKm: 0, steps: 0, calories: 0, impact: "Cardio & Legs" };
@@ -1941,19 +2301,19 @@ if (exSearchInput) {
         speedKmh <= 6.5
           ? 3.5 + 0.1 * speedMetersPerMin + 1.8 * speedMetersPerMin * grade
           : 3.5 + 0.2 * speedMetersPerMin + 0.9 * speedMetersPerMin * grade;
-      calories = Math.round((vo2 / 3.5) * userWeight * (mins / 60));
+      calories = Math.max(1, Math.round((vo2 / 3.5) * weightKg * (mins / 60)));
 
       if (inclinePct >= 8) impact = "Glutes, Hamstrings, Calves & High Fat Burn";
       else if (inclinePct > 0) impact = "Glutes, Calves, Cardio & Fat Burn";
     } else if (selectedMachine === "crosstrainer") {
       steps = Math.round(distanceKm * 1250);
       const met = 5.5 + inclinePct * 0.25;
-      calories = Math.round(met * userWeight * (mins / 60));
+      calories = Math.max(1, Math.round(met * weightKg * (mins / 60)));
       impact = "Full Body, Legs, Arms & Low-Impact Cardio";
     } else {
       steps = 0;
       const met = speedKmh >= 20 ? 8.5 : speedKmh >= 15 ? 7.0 : 5.5;
-      calories = Math.round(met * userWeight * (mins / 60));
+      calories = Math.max(1, Math.round(met * weightKg * (mins / 60)));
       impact = "Quads, Calves, Stamina & Cardio";
     }
 
@@ -2032,6 +2392,7 @@ if (exSearchInput) {
         log.steps = (Number(log.steps) || 0) + stats.steps;
       }
 
+      freshUsers[activeUser].logs[getTodayKey()] = log;
       saveAllUsers(freshUsers);
       tmDistEl.value = "";
       tmCalOverrideEl.value = "";
@@ -2120,8 +2481,8 @@ if (exSearchInput) {
     const freshUsers = getAllUsers();
     const { log } = getTodayLog(freshUsers, activeUser);
 
-    const totalCal = log.exercises.reduce((s, e) => s + Number(e.calories), 0);
-    const totalMins = log.exercises.reduce((s, e) => s + Number(e.minutes || 0), 0);
+    const totalCal = log.exercises.reduce((s, e) => s + (Number(e.calories) || 0), 0);
+    const totalMins = log.exercises.reduce((s, e) => s + (Number(e.minutes) || 0), 0);
 
     document.getElementById("ex-total-cal").textContent = `${Math.round(totalCal)} kcal`;
     document.getElementById("ex-total-mins").textContent = `${Math.round(totalMins)} mins`;
@@ -2163,7 +2524,7 @@ if (exSearchInput) {
           <strong>${item.name}</strong>
           <span class="log-meta">
             <span class="meal-tag">${item.minutes} mins</span>
-            <strong>${Math.round(item.calories)} kcal lost</strong>${notesText}<br />
+            <strong>${Math.round(Number(item.calories) || 0)} kcal lost</strong>${notesText}<br />
             Impacts: ${item.impact}
           </span>
         </div>
@@ -2184,6 +2545,7 @@ if (exSearchInput) {
         }
 
         updatedLog.exercises.splice(idx, 1);
+        updatedUsers[activeUser].logs[getTodayKey()] = updatedLog;
         saveAllUsers(updatedUsers);
         renderExLog();
       });
@@ -2208,6 +2570,7 @@ if (exSearchInput) {
       impact: selectedEx.impact,
       notes,
     });
+    freshUsers[activeUser].logs[getTodayKey()] = log;
     saveAllUsers(freshUsers);
 
     selectedEx = null;
@@ -2218,40 +2581,48 @@ if (exSearchInput) {
     renderExLog();
   });
 
-  document.getElementById("custom-ex-form").addEventListener("submit", (e) => {
-    e.preventDefault();
-    const name = document.getElementById("custom-ex-name").value.trim();
-    const impact = document.getElementById("custom-ex-impact").value.trim();
-    const mins = Number(document.getElementById("custom-ex-mins").value) || 15;
-    const calories = Number(document.getElementById("custom-ex-cal").value);
-    const saveToDb = document.getElementById("save-custom-ex-db").checked;
+  if (customExFormEl) {
+    customExFormEl.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const weightKg = getActiveUserWeight();
+      const name = document.getElementById("custom-ex-name").value.trim();
+      const impact = document.getElementById("custom-ex-impact").value.trim();
+      const mins = Math.max(1, Number(customExMinsEl.value) || 15);
+      const rawCal = Number(customExCalEl.value);
+      const calories = rawCal > 0 ? Math.round(rawCal) : calcBurn(5.0, mins);
+      const saveToDb = document.getElementById("save-custom-ex-db").checked;
 
-    const freshUsers = getAllUsers();
-    const { log } = getTodayLog(freshUsers, activeUser);
-    log.exercises.push({ name, minutes: mins, calories, impact, notes: "" });
+      const freshUsers = getAllUsers();
+      const { log } = getTodayLog(freshUsers, activeUser);
+      log.exercises.push({ name, minutes: mins, calories, impact, notes: "" });
 
-    if (saveToDb) {
-      if (!freshUsers[activeUser].customExercises) freshUsers[activeUser].customExercises = [];
-      const exists = freshUsers[activeUser].customExercises.some(
-        (ex) => ex.name.toLowerCase() === name.toLowerCase()
-      );
-      if (!exists) {
-        const inferredMet = Number((calories / (userWeight * (mins / 60))).toFixed(1));
-        freshUsers[activeUser].customExercises.unshift({
-          name,
-          category: "Custom",
-          met: Math.max(1.5, inferredMet),
-          impact,
-        });
+      if (saveToDb) {
+        if (!Array.isArray(freshUsers[activeUser].customExercises)) {
+          freshUsers[activeUser].customExercises = [];
+        }
+        const exists = freshUsers[activeUser].customExercises.some(
+          (ex) => ex.name.toLowerCase() === name.toLowerCase()
+        );
+        if (!exists) {
+          const inferredMet = Number((calories / (weightKg * (mins / 60))).toFixed(1));
+          freshUsers[activeUser].customExercises.unshift({
+            name,
+            category: "Custom",
+            met: Math.max(1.5, inferredMet),
+            impact,
+          });
+        }
       }
-    }
 
-    saveAllUsers(freshUsers);
-    e.target.reset();
-    document.getElementById("custom-ex-mins").value = 15;
-    renderExResults(exSearchInput.value);
-    renderExLog();
-  });
+      freshUsers[activeUser].logs[getTodayKey()] = log;
+      saveAllUsers(freshUsers);
+      customExFormEl.reset();
+      if (customExMinsEl) customExMinsEl.value = 15;
+      syncCustomExEstimate();
+      renderExResults(exSearchInput.value);
+      renderExLog();
+    });
+  }
 
   renderExResults("");
   renderExLog();
@@ -2700,6 +3071,7 @@ function buildExerciseActionCard(ex, rx, userWeight, activeUser) {
       impact: ex.impact,
       notes: `${rx.weightLabel} • ${rx.setsReps}`
     });
+    freshUsers[activeUser].logs[getTodayKey()] = log;
     saveAllUsers(freshUsers);
     btn.textContent = "✓ Added!";
     btn.disabled = true;
@@ -2908,6 +3280,7 @@ if (customPlannerGrid) {
         impact: item.impact,
         notes: item.notes || "Custom Planned Workout"
       });
+      fresh[activeUser].logs[getTodayKey()] = log;
       saveAllUsers(fresh);
       btn.textContent = "✓ Logged to Today!";
       btn.disabled = true;
@@ -3126,7 +3499,7 @@ if (customPlannerGrid) {
 }
 
 // ==========================================
-// 11. FRIENDS, REQUEST INBOX (ACCEPT/REJECT) & BADGE FLEX (friends.html)
+// 11. FRIENDS, BELL NOTIFICATIONS & BADGE FLEX (friends.html)
 // ==========================================
 const leaderboardListEl = document.getElementById("leaderboard-list");
 if (leaderboardListEl) {
@@ -3135,6 +3508,29 @@ if (leaderboardListEl) {
   if (!activeUser || !users[activeUser]) window.location.href = "index.html";
 
   let activeMetric = "steps";
+  let requestsPanelOpen = false;
+
+  const bellBtn = document.getElementById("friend-bell-btn");
+  const closeReqPanelBtn = document.getElementById("close-requests-panel-btn");
+
+  if (bellBtn) {
+    bellBtn.addEventListener("click", () => {
+      requestsPanelOpen = !requestsPanelOpen;
+      const reqCard = document.getElementById("friend-requests-card");
+      const reqList = document.getElementById("friend-requests-list");
+      if (reqCard && reqList && reqList.children.length > 0) {
+        reqCard.style.display = requestsPanelOpen ? "block" : "none";
+      }
+    });
+  }
+
+  if (closeReqPanelBtn) {
+    closeReqPanelBtn.addEventListener("click", () => {
+      requestsPanelOpen = false;
+      const reqCard = document.getElementById("friend-requests-card");
+      if (reqCard) reqCard.style.display = "none";
+    });
+  }
 
   function computeImprovementScore(userObj, todayKey, todayBurned, todaySteps) {
     const logs = userObj.logs || {};
@@ -3254,7 +3650,6 @@ if (leaderboardListEl) {
       badges: data.bg
     });
 
-    // Send a friend request notification to that friend's inbox in Firebase
     const mySnap = buildPublicSquadSnapshot(activeUser, getAllUsers()[activeUser]);
     await sendFriendRequestInCloud(data.id, mySnap);
 
@@ -3266,8 +3661,8 @@ if (leaderboardListEl) {
     const reqCard = document.getElementById("friend-requests-card");
     const reqList = document.getElementById("friend-requests-list");
     const reqCountBadge = document.getElementById("pending-requests-count");
+    const bellCountEl = document.getElementById("friend-bell-count");
 
-    // 1. Check if anyone accepted our previous invites
     const acceptedLinks = await fetchAcceptedLinksFromCloud(me.id);
     if (acceptedLinks.length) {
       acceptedLinks.forEach((friendSnap) => {
@@ -3275,17 +3670,23 @@ if (leaderboardListEl) {
       });
     }
 
-    // 2. Load pending incoming friend requests for our notification inbox
     const requests = await fetchIncomingFriendRequests(me.id);
+    if (bellCountEl) {
+      bellCountEl.textContent = String(requests.length);
+      bellCountEl.classList.toggle("has-requests", requests.length > 0);
+    }
+
     if (!reqCard || !reqList) return;
 
     if (!requests.length) {
+      requestsPanelOpen = false;
       reqCard.style.display = "none";
+      reqList.innerHTML = "";
       return;
     }
 
-    reqCard.style.display = "block";
     if (reqCountBadge) reqCountBadge.textContent = `${requests.length} Pending`;
+    reqCard.style.display = requestsPanelOpen ? "block" : "none";
     reqList.innerHTML = "";
 
     requests.forEach((req) => {
@@ -3529,6 +3930,16 @@ if (badgesPageGridEl) {
   const activeUser = getLoggedInUser();
   const users = getAllUsers();
   if (!activeUser || !users[activeUser]) window.location.href = "index.html";
+
+  bindNotificationBell({
+    bellBtnId: "badges-bell-btn",
+    countPillId: "badges-bell-count",
+    panelId: "badges-notif-panel",
+    listId: "badges-notif-list",
+    countLabelId: "badges-notif-count-label",
+    closeBtnId: "close-badges-notif-btn",
+    activeUser
+  });
 
   function renderAllBadgesPage() {
     const freshUsers = getAllUsers();

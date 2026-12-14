@@ -24,6 +24,28 @@
       color: #4ade80;
       font-weight: 600;
     }
+    .bell-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .bell-count-pill {
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: #ef4444;
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 800;
+      line-height: 18px;
+      text-align: center;
+      display: none;
+    }
+    .bell-count-pill.has-requests {
+      display: inline-block;
+    }
     .request-notif-box {
       border: 1px solid rgba(59, 130, 246, 0.45);
       background: linear-gradient(135deg, rgba(59, 130, 246, 0.12), rgba(16, 185, 129, 0.08));
@@ -50,16 +72,23 @@
         <p class="date-label">Squad invitations, mutual daily progress & badge flex</p>
       </div>
       <div class="top-actions">
+        <button type="button" id="friend-bell-btn" class="icon-btn bell-btn" title="Squad Invitations">
+          <span>🔔</span>
+          <span id="friend-bell-count" class="bell-count-pill">0</span>
+        </button>
         <a href="badges.html" class="icon-btn primary-soft">🏅 All Badges</a>
         <a href="home.html" class="icon-btn">← Back to Home</a>
       </div>
     </div>
 
-    <!-- Notification / Incoming Friend Requests Card -->
-    <div class="plan-box request-notif-box" id="friend-requests-card" style="margin-top: 0; display: none;">
+    <!-- Collapsible Notification / Incoming Friend Requests Panel (Opened via Bell) -->
+    <div class="plan-box request-notif-box" id="friend-requests-card" style="margin-top: 10px; display: none;">
       <div class="summary-header-row" style="margin-bottom: 8px;">
         <h3 style="margin: 0;">🔔 Squad Invitations</h3>
-        <span class="goal-badge" id="pending-requests-count">0 Pending</span>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span class="goal-badge" id="pending-requests-count">0 Pending</span>
+          <button type="button" class="link-btn" id="close-requests-panel-btn" title="Close">✕</button>
+        </div>
       </div>
       <p class="plan-note" style="margin-bottom: 10px;">
         Accept an invitation to add them to your squad and share daily progress mutually.

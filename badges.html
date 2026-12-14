@@ -6,30 +6,66 @@
   <link rel="apple-touch-icon" href="./icon-192.png" />
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Fitora — Badges & Achievements</title>
+  <title>Fitora — 12 Badges & Achievements</title>
   <link rel="stylesheet" href="style.css" />
   <style>
-    .badges-page-grid {
+    .bell-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .bell-count-pill {
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: #ef4444;
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 800;
+      line-height: 18px;
+      text-align: center;
+      display: none;
+    }
+    .bell-count-pill.has-requests {
+      display: inline-block;
+    }
+    .request-notif-box {
+      border: 1px solid rgba(59, 130, 246, 0.45);
+      background: linear-gradient(135deg, rgba(59, 130, 246, 0.12), rgba(16, 185, 129, 0.08));
+    }
+    .request-item-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(15, 23, 42, 0.45);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      flex-wrap: wrap;
+    }
+    .badges-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
       gap: 12px;
-      margin-top: 14px;
+      margin-top: 12px;
     }
     .badge-card {
       padding: 14px;
       border-radius: 14px;
       border: 1px solid rgba(148, 163, 184, 0.22);
-      background: rgba(148, 163, 184, 0.06);
+      background: rgba(15, 23, 42, 0.45);
       display: flex;
       flex-direction: column;
       gap: 6px;
-      opacity: 0.6;
-      transition: transform 0.15s ease, border-color 0.2s ease;
+      opacity: 0.78;
     }
     .badge-card.unlocked {
       opacity: 1;
-      border-color: rgba(34, 197, 94, 0.6);
-      background: linear-gradient(135deg, rgba(34, 197, 94, 0.16), rgba(59, 130, 246, 0.12));
+      border-color: rgba(34, 197, 94, 0.5);
+      background: linear-gradient(135deg, rgba(34, 197, 94, 0.14), rgba(15, 23, 42, 0.55));
     }
     .badge-card-head {
       display: flex;
@@ -46,60 +82,74 @@
       font-weight: 700;
       padding: 3px 8px;
       border-radius: 999px;
-      background: rgba(148, 163, 184, 0.16);
+      background: rgba(148, 163, 184, 0.14);
+      color: inherit;
     }
     .badge-card.unlocked .badge-status-chip {
-      background: rgba(34, 197, 94, 0.22);
+      background: rgba(34, 197, 94, 0.2);
       color: #4ade80;
     }
     .badge-title {
-      font-size: 14px;
       font-weight: 700;
+      font-size: 15px;
     }
     .badge-desc {
       font-size: 12px;
       opacity: 0.85;
-      line-height: 1.35;
     }
     .badge-meter {
       height: 6px;
       border-radius: 999px;
-      background: rgba(148, 163, 184, 0.24);
+      background: rgba(148, 163, 184, 0.18);
       overflow: hidden;
       margin-top: 4px;
     }
     .badge-meter-fill {
       height: 100%;
-      background: #22c55e;
       border-radius: 999px;
+      background: #22c55e;
     }
   </style>
 </head>
 <body class="dashboard-body">
   <div class="container wide">
+    <!-- Top Header -->
     <div class="top-bar">
       <div>
-        <h1>Fitora Badges & Trophies</h1>
-        <p class="date-label">Milestones earned from your real logs and flexed in your Fitora Squad</p>
+        <h1>🏅 Fitora Badges & Achievements</h1>
+        <p class="date-label">Track all 12 milestones and flex unlocked badges in Fitora Squad</p>
       </div>
       <div class="top-actions">
-        <a href="friends.html" class="icon-btn primary-soft">Squad & Flex</a>
-        <a href="home.html" class="icon-btn">← Back to Home</a>
+        <button type="button" id="badges-bell-btn" class="icon-btn bell-btn" title="Notifications">
+          <span>🔔</span>
+          <span id="badges-bell-count" class="bell-count-pill">0</span>
+        </button>
+        <a href="friends.html" class="icon-btn primary-soft">🏆 Fitora Squad</a>
+        <a href="home.html" class="icon-btn">← Back to Today</a>
       </div>
     </div>
 
-    <div class="plan-box" style="margin-top: 0;">
-      <div class="summary-header-row" style="flex-wrap: wrap; gap: 8px;">
-        <div>
-          <h3 style="margin: 0;">🏅 Your Achievement Cabinet</h3>
-          <p class="plan-note" style="margin: 4px 0 0;">
-            Unlocked badges automatically attach to your FFI invite link so friends can see what you've earned.
-          </p>
+    <!-- Collapsible Notification Bell Drawer -->
+    <div class="plan-box request-notif-box" id="badges-notif-panel" style="margin-top: 10px; display: none;">
+      <div class="summary-header-row" style="margin-bottom: 8px;">
+        <h3 style="margin: 0;">🔔 Notifications</h3>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span class="goal-badge" id="badges-notif-count-label">0 Alerts</span>
+          <button type="button" class="link-btn" id="close-badges-notif-btn" title="Close">✕</button>
         </div>
+      </div>
+      <div id="badges-notif-list" class="log-list">
+        <p class="empty-msg">No new notifications right now.</p>
+      </div>
+    </div>
+
+    <!-- Badges Grid Card -->
+    <div class="plan-box" style="margin-top: 12px;">
+      <div class="summary-header-row">
+        <h3 style="margin: 0;">Your Achievement Progress</h3>
         <span class="goal-badge" id="badges-page-count">0 / 12 Unlocked</span>
       </div>
-
-      <div id="badges-page-grid" class="badges-page-grid"></div>
+      <div id="badges-page-grid" class="badges-grid"></div>
     </div>
   </div>
 

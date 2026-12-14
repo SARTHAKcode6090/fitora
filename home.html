@@ -74,6 +74,43 @@
       border: 1px solid rgba(148, 163, 184, 0.2);
       margin-bottom: 14px;
     }
+    .bell-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .bell-count-pill {
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: #ef4444;
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 800;
+      line-height: 18px;
+      text-align: center;
+      display: none;
+    }
+    .bell-count-pill.has-requests {
+      display: inline-block;
+    }
+    .request-notif-box {
+      border: 1px solid rgba(59, 130, 246, 0.45);
+      background: linear-gradient(135deg, rgba(59, 130, 246, 0.12), rgba(16, 185, 129, 0.08));
+    }
+    .request-item-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(15, 23, 42, 0.45);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      flex-wrap: wrap;
+    }
   </style>
 </head>
 <body class="dashboard-body">
@@ -96,11 +133,29 @@
       </div>
 
       <div class="top-actions">
+        <button type="button" id="home-bell-btn" class="icon-btn bell-btn" title="Notifications">
+          <span>🔔</span>
+          <span id="home-bell-count" class="bell-count-pill">0</span>
+        </button>
         <button type="button" id="theme-toggle-btn" class="icon-btn" title="Switch Dark/Light Mode">🌙 Dark</button>
         <span class="goal-badge" id="goal-badge">Weight Loss</span>
         <a href="history.html" class="icon-btn primary-soft">Weekly Summary</a>
         <a href="setup.html" class="icon-btn">Edit Profile</a>
         <button id="logout-btn" class="icon-btn danger">Logout</button>
+      </div>
+    </div>
+
+    <!-- Collapsible Notification Bell Drawer -->
+    <div class="plan-box request-notif-box" id="home-notif-panel" style="margin-top: 10px; display: none;">
+      <div class="summary-header-row" style="margin-bottom: 8px;">
+        <h3 style="margin: 0;">🔔 Notifications</h3>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <span class="goal-badge" id="home-notif-count-label">0 Alerts</span>
+          <button type="button" class="link-btn" id="close-home-notif-btn" title="Close">✕</button>
+        </div>
+      </div>
+      <div id="home-notif-list" class="log-list">
+        <p class="empty-msg">No new notifications right now.</p>
       </div>
     </div>
 
