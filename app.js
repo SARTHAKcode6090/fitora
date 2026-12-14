@@ -98,8 +98,11 @@ function applyWeightUpdate(users, email, newWeight, recalcTargets = true) {
   const user = users[email];
   if (!user || !user.profile) return;
   const p = user.profile;
+  const nowTs = Date.now();
   p.weight = Number(newWeight);
   p.lastWeightCheckDate = getTodayKey();
+  p.updatedAt = nowTs;
+  user.updatedAt = nowTs;
 
   if (recalcTargets && p.height && p.age) {
     const bmr =
@@ -229,13 +232,23 @@ async function pullUserFromCloud(email) {
   const dbUrl = getCloudDbUrl();
   if (!dbUrl || !email) return null;
   try {
-    const key = emailToCloudKey(email);
+    const cleanEmail = email.trim().toLowerCase();
+    const key = emailToCloudKey(cleanEmail);
     const res = await fetch(`${dbUrl}/fitora_users/${key}.json`);
     if (!res.ok) return null;
     const data = await res.json();
     if (data && typeof data === "object") {
       const users = getAllUsers();
-      users[email.trim().toLowerCase()] = data;
+      const localUser = users[cleanEmail];
+      const localTs = Number((localUser && (localUser.updatedAt || (localUser.profile && localUser.profile.updatedAt))) || 0);
+      const cloudTs = Number((data.updatedAt || (data.profile && data.profile.updatedAt)) || 0);
+
+      if (localUser && localTs > cloudTs) {
+        pushUserToCloud(cleanEmail, localUser);
+        return localUser;
+      }
+
+      users[cleanEmail] = data;
       localStorage.setItem("fittrack_users", JSON.stringify(users));
       return data;
     }
@@ -850,7 +863,6 @@ if (setupForm) {
   const removePhotoBtn = document.getElementById("remove-photo-btn");
   const setupAvatarPreview = document.getElementById("setup-avatar-preview");
 
-  // Ensure all 5 target fields remain freely editable by the user at all times
   ["min-cal", "max-cal", "protein-target", "steps-target", "water-target"].forEach((id) => {
     const el = document.getElementById(id);
     if (el) {
@@ -984,7 +996,7 @@ if (setupForm) {
     refreshAvatarPreview();
   }
 
-  setupForm.addEventListener("submit", (e) => {
+  setupForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     const freshUsers = getAllUsers();
     const nameInput = document.getElementById("user-name");
@@ -1002,8 +1014,10 @@ if (setupForm) {
 
     const existingP = (freshUsers[activeUser] && freshUsers[activeUser].profile) || {};
     const freq = existingP.weightCheckFreq || "weekly";
+    const savedAt = Date.now();
 
     ensureUserFitoraId(freshUsers, activeUser);
+    freshUsers[activeUser].updatedAt = savedAt;
     freshUsers[activeUser].profile = {
       name,
       avatar: selectedAvatar,
@@ -1021,9 +1035,29 @@ if (setupForm) {
       waterTarget: Number(document.getElementById("water-target").value) || 3000,
       weightCheckFreq: freq,
       nextWeightCheckDate: existingP.nextWeightCheckDate || getDefaultNextCheckinDate(freq),
+      updatedAt: savedAt
     };
 
-    saveAllUsers(freshUsers);
+    localStorage.setItem("fittrack_users", JSON.stringify(freshUsers));
+
+    const dbUrl = getCloudDbUrl();
+    if (dbUrl) {
+      const key = emailToCloudKey(activeUser);
+      const snap = buildPublicSquadSnapshot(activeUser, freshUsers[activeUser]);
+      await Promise.allSettled([
+        fetch(`${dbUrl}/fitora_users/${key}.json`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(freshUsers[activeUser])
+        }),
+        fetch(`${dbUrl}/fitora_squad/${snap.id}.json`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(snap)
+        })
+      ]);
+    }
+
     window.location.href = "home.html";
   });
 }
