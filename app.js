@@ -882,13 +882,29 @@ function formatReadableDate(dateKey) {
   });
 }
 
+function normalizeDayLog(rawLog) {
+  const src = rawLog && typeof rawLog === "object" ? rawLog : {};
+  return {
+    foods: Array.isArray(src.foods) ? src.foods : [],
+    exercises: Array.isArray(src.exercises) ? src.exercises : [],
+    waterMl: Number(src.waterMl) || 0,
+    steps: Number(src.steps) || 0,
+  };
+}
+
 function getLogForDate(users, email, dateKey, createIfMissing = true) {
-  if (!users[email].logs) users[email].logs = {};
+  if (!users[email].logs || typeof users[email].logs !== "object") {
+    users[email].logs = {};
+  }
   if (!users[email].logs[dateKey] && createIfMissing) {
     users[email].logs[dateKey] = { foods: [], exercises: [], waterMl: 0, steps: 0 };
     saveAllUsers(users);
   }
-  return { key: dateKey, log: users[email].logs[dateKey] || null };
+  const existing = users[email].logs[dateKey] || null;
+  return {
+    key: dateKey,
+    log: existing ? normalizeDayLog(existing) : null,
+  };
 }
 
 function getTodayLog(users, email) {
@@ -913,29 +929,41 @@ if (todayDateEl) {
   let lastWaterAdded = 0;
   let lastStepsAdded = 0;
 
-  pullUserFromCloud(activeUser).then((synced) => {
-    if (synced) renderDashboard(false, false);
-  });
+  if (activeUser && users[activeUser] && users[activeUser].profile) {
+    pullUserFromCloud(activeUser)
+      .then((synced) => {
+        if (synced && synced.profile) renderDashboard(false, false);
+      })
+      .catch(() => {});
+  }
 
-  document.getElementById("logout-btn").addEventListener("click", () => {
-    localStorage.removeItem("fittrack_session");
-    sessionStorage.removeItem("fittrack_session");
-    window.location.href = "index.html";
-  });
+  const logoutBtn = document.getElementById("logout-btn");
+  if (logoutBtn) {
+    logoutBtn.addEventListener("click", () => {
+      localStorage.removeItem("fittrack_session");
+      sessionStorage.removeItem("fittrack_session");
+      window.location.href = "index.html";
+    });
+  }
 
   const alertModal = document.getElementById("alert-modal");
   const modalTitle = document.getElementById("modal-title");
   const modalMsg = document.getElementById("modal-message");
 
   function showPopup(title, message) {
-    modalTitle.textContent = title;
-    modalMsg.textContent = message;
-    alertModal.classList.add("show");
+    if (alertModal && modalTitle && modalMsg) {
+      modalTitle.textContent = title;
+      modalMsg.textContent = message;
+      alertModal.classList.add("show");
+    }
   }
 
-  document.getElementById("close-modal-btn").addEventListener("click", () => {
-    alertModal.classList.remove("show");
-  });
+  const closeModalBtn = document.getElementById("close-modal-btn");
+  if (closeModalBtn && alertModal) {
+    closeModalBtn.addEventListener("click", () => {
+      alertModal.classList.remove("show");
+    });
+  }
 
   const REMINDER_COOLDOWN_MS = 3 * 60 * 60 * 1000;
   function canShowTimedReminder(type) {
@@ -985,9 +1013,12 @@ if (todayDateEl) {
 
   function renderDashboard(autoCheckPopup = false, checkCelebrations = false) {
     const freshUsers = getAllUsers();
+    if (!activeUser || !freshUsers[activeUser] || !freshUsers[activeUser].profile) return;
+
     ensureUserFitoraId(freshUsers, activeUser);
     const p = freshUsers[activeUser].profile;
-    const { key, log } = getTodayLog(freshUsers, activeUser);
+    const { key, log: rawLog } = getTodayLog(freshUsers, activeUser);
+    const log = normalizeDayLog(rawLog);
     currentSystemDay = key;
 
     todayDateEl.textContent = `Today • ${formatReadableDate(key)}`;
@@ -996,31 +1027,39 @@ if (todayDateEl) {
     const welcomeEl = document.getElementById("welcome-title");
     const avatarEl = document.getElementById("user-avatar-display");
     const personaEl = document.getElementById("fitness-persona-pill");
+    const goalBadgeEl = document.getElementById("goal-badge");
+
     if (welcomeEl) welcomeEl.textContent = `Welcome, ${displayName}!`;
     renderAvatarInto(avatarEl, p);
     if (personaEl) personaEl.textContent = getFitnessAssumption(p.weight, p.height, p.goal).label;
+    if (goalBadgeEl) goalBadgeEl.textContent = p.goal === "gain" ? "Weight Gain" : "Weight Loss";
 
-    document.getElementById("goal-badge").textContent = p.goal === "loss" ? "Weight Loss" : "Weight Gain";
+    const minCal = Number(p.minCal) || 1400;
+    const maxCal = Number(p.maxCal) || 2200;
+    const tdee = Number(p.tdee) || 2000;
+    const proteinTarget = Number(p.proteinTarget) || 100;
+    const waterTarget = Number(p.waterTarget) || 2500;
+    const stepsTarget = Number(p.stepsTarget) || 8000;
 
-    const calTaken = log.foods.reduce((s, i) => s + Number(i.calories), 0);
-    const proteinTaken = log.foods.reduce((s, i) => s + Number(i.protein), 0);
-    const calLost = log.exercises.reduce((s, i) => s + Number(i.calories), 0);
+    const calTaken = log.foods.reduce((s, i) => s + (Number(i && i.calories) || 0), 0);
+    const proteinTaken = log.foods.reduce((s, i) => s + (Number(i && i.protein) || 0), 0);
+    const calLost = log.exercises.reduce((s, i) => s + (Number(i && i.calories) || 0), 0);
     const netCal = calTaken - calLost;
     const waterMl = Number(log.waterMl) || 0;
     const stepsCount = Number(log.steps) || 0;
 
     if (checkCelebrations) {
-      if (waterMl >= p.waterTarget) {
-        triggerGoalCelebration("water", "💧 Hydration Goal Completed!", `Awesome job! You hit your daily water target of ${p.waterTarget} ml.`);
+      if (waterMl >= waterTarget) {
+        triggerGoalCelebration("water", "💧 Hydration Goal Completed!", `Awesome job! You hit your daily water target of ${waterTarget} ml.`);
       }
-      if (stepsCount >= p.stepsTarget) {
-        triggerGoalCelebration("steps", "👟 Daily Step Target Crushed!", `You reached ${stepsCount.toLocaleString()} steps today—past your ${p.stepsTarget.toLocaleString()} target!`);
+      if (stepsCount >= stepsTarget) {
+        triggerGoalCelebration("steps", "👟 Daily Step Target Crushed!", `You reached ${stepsCount.toLocaleString()} steps today—past your ${stepsTarget.toLocaleString()} target!`);
       }
-      if (proteinTaken >= p.proteinTarget) {
-        triggerGoalCelebration("protein", "🥩 Protein Target Hit!", `You reached ${Math.round(proteinTaken)}g / ${p.proteinTarget}g protein today!`);
+      if (proteinTaken >= proteinTarget) {
+        triggerGoalCelebration("protein", "🥩 Protein Target Hit!", `You reached ${Math.round(proteinTaken)}g / ${proteinTarget}g protein today!`);
       }
-      if (calTaken > 0 && netCal >= p.minCal && netCal <= p.maxCal) {
-        triggerGoalCelebration("calories", "🎯 Calorie Range Achieved!", `Your net calories (${Math.round(netCal)} kcal) are right inside your ${p.minCal}–${p.maxCal} kcal goal!`);
+      if (calTaken > 0 && netCal >= minCal && netCal <= maxCal) {
+        triggerGoalCelebration("calories", "🎯 Calorie Range Achieved!", `Your net calories (${Math.round(netCal)} kcal) are right inside your ${minCal}–${maxCal} kcal goal!`);
       }
     }
 
@@ -1036,9 +1075,9 @@ if (todayDateEl) {
       qEl.textContent = quotes[dayNum % quotes.length];
     }
 
-    const fuelDone = calTaken >= p.minCal * 0.7;
-    const moveDone = calLost > 0 || stepsCount >= Math.round(p.stepsTarget * 0.3);
-    const recoverDone = waterMl >= Math.round(p.waterTarget * 0.6);
+    const fuelDone = calTaken >= minCal * 0.7;
+    const moveDone = calLost > 0 || stepsCount >= Math.round(stepsTarget * 0.3);
+    const recoverDone = waterMl >= Math.round(waterTarget * 0.6);
     const levelUpDone = fuelDone && moveDone && recoverDone;
 
     const setCycleClass = (id, active) => {
@@ -1050,80 +1089,105 @@ if (todayDateEl) {
     setCycleClass("cycle-step-recover", recoverDone);
     setCycleClass("cycle-step-levelup", levelUpDone);
 
-    const diffFromTdee = netCal - p.tdee;
+    const diffFromTdee = netCal - tdee;
     const fatGrams = Math.round(Math.abs(diffFromTdee) / 7.7);
     const fatEl = document.getElementById("fat-change");
     const fatSubEl = document.getElementById("fat-subtext");
 
-    if (diffFromTdee < -30) {
-      fatEl.textContent = `-${fatGrams} g`;
-      fatEl.className = "kpi-value green";
-      fatSubEl.textContent = "est. fat burned";
-    } else if (diffFromTdee > 30) {
-      fatEl.textContent = `+${fatGrams} g`;
-      fatEl.className = "kpi-value red";
-      fatSubEl.textContent = "est. fat gained";
-    } else {
-      fatEl.textContent = "0 g";
-      fatEl.className = "kpi-value";
-      fatSubEl.textContent = "maintenance";
+    if (fatEl && fatSubEl) {
+      if (diffFromTdee < -30) {
+        fatEl.textContent = `-${fatGrams} g`;
+        fatEl.className = "kpi-value green";
+        fatSubEl.textContent = "est. fat burned";
+      } else if (diffFromTdee > 30) {
+        fatEl.textContent = `+${fatGrams} g`;
+        fatEl.className = "kpi-value red";
+        fatSubEl.textContent = "est. fat gained";
+      } else {
+        fatEl.textContent = "0 g";
+        fatEl.className = "kpi-value";
+        fatSubEl.textContent = "maintenance";
+      }
     }
 
-    document.getElementById("cal-taken").textContent = Math.round(calTaken);
-    document.getElementById("cal-lost").textContent = Math.round(calLost);
-    document.getElementById("cal-net").textContent = Math.round(netCal);
+    const calTakenEl = document.getElementById("cal-taken");
+    const calLostEl = document.getElementById("cal-lost");
+    const calNetEl = document.getElementById("cal-net");
+    if (calTakenEl) calTakenEl.textContent = Math.round(calTaken);
+    if (calLostEl) calLostEl.textContent = Math.round(calLost);
+    if (calNetEl) calNetEl.textContent = Math.round(netCal);
 
-    document.getElementById("range-text").textContent = `${p.minCal} – ${p.maxCal} kcal`;
-    const pct = Math.min(100, Math.max(0, (netCal / p.maxCal) * 100));
+    const rangeEl = document.getElementById("range-text");
+    if (rangeEl) rangeEl.textContent = `${minCal} – ${maxCal} kcal`;
+
+    const pct = maxCal > 0 ? Math.min(100, Math.max(0, (netCal / maxCal) * 100)) : 0;
     const bar = document.getElementById("cal-progress-bar");
     const pill = document.getElementById("status-pill");
     const statusMsg = document.getElementById("cal-status-msg");
-    bar.style.width = `${pct}%`;
+    if (bar) bar.style.width = `${pct}%`;
 
-    if (netCal > p.maxCal) {
-      const overBy = Math.round(netCal - p.maxCal);
-      bar.style.backgroundColor = "#dc2626";
-      pill.textContent = "Overflowing!";
-      pill.className = "status-pill status-over";
-      statusMsg.textContent = `Over your daily limit by ${overBy} kcal.`;
+    if (netCal > maxCal) {
+      const overBy = Math.round(netCal - maxCal);
+      if (bar) bar.style.backgroundColor = "#dc2626";
+      if (pill) {
+        pill.textContent = "Overflowing!";
+        pill.className = "status-pill status-over";
+      }
+      if (statusMsg) statusMsg.textContent = `Over your daily limit by ${overBy} kcal.`;
       if (autoCheckPopup && canShowTimedReminder("overflow")) {
         showPopup("Calorie Overflow Warning", `Your calories are overflowing by ${overBy} kcal today!`);
       }
-    } else if (netCal < p.minCal) {
-      const shortBy = Math.round(p.minCal - netCal);
-      bar.style.backgroundColor = "#f59e0b";
-      pill.textContent = "Low Intake";
-      pill.className = "status-pill status-low";
-      statusMsg.textContent = `Need ${shortBy} more kcal before midnight.`;
+    } else if (netCal < minCal) {
+      const shortBy = Math.round(minCal - netCal);
+      if (bar) bar.style.backgroundColor = "#f59e0b";
+      if (pill) {
+        pill.textContent = "Low Intake";
+        pill.className = "status-pill status-low";
+      }
+      if (statusMsg) statusMsg.textContent = `Need ${shortBy} more kcal before midnight.`;
       if (autoCheckPopup && new Date().getHours() >= 18 && canShowTimedReminder("low")) {
         showPopup("Low Calorie Reminder", `Your calorie intake is low. Go for ${shortBy} more kcal before midnight.`);
       }
     } else {
-      bar.style.backgroundColor = "#16a34a";
-      pill.textContent = "In Target Range";
-      pill.className = "status-pill status-good";
-      statusMsg.textContent = "Great job! You are right inside your Fitora target range.";
+      if (bar) bar.style.backgroundColor = "#16a34a";
+      if (pill) {
+        pill.textContent = "In Target Range";
+        pill.className = "status-pill status-good";
+      }
+      if (statusMsg) statusMsg.textContent = "Great job! You are right inside your Fitora target range.";
     }
 
-    document.getElementById("protein-text").textContent = `${Math.round(proteinTaken)} / ${p.proteinTarget} g`;
-    document.getElementById("protein-bar").style.width = `${Math.min(100, (proteinTaken / p.proteinTarget) * 100)}%`;
+    const protTextEl = document.getElementById("protein-text");
+    const protBarEl = document.getElementById("protein-bar");
+    if (protTextEl) protTextEl.textContent = `${Math.round(proteinTaken)} / ${proteinTarget} g`;
+    if (protBarEl) protBarEl.style.width = `${proteinTarget > 0 ? Math.min(100, (proteinTaken / proteinTarget) * 100) : 0}%`;
 
-    const maxWaterSlider = Math.max(p.waterTarget + 1500, waterMl, 4000);
-    waterSlider.max = maxWaterSlider;
-    waterSlider.value = waterMl;
-    document.getElementById("water-text").textContent = `${waterMl} / ${p.waterTarget} ml (${(waterMl / 1000).toFixed(2)} L)`;
+    const waterTextEl = document.getElementById("water-text");
+    if (waterSlider) {
+      const maxWaterSlider = Math.max(waterTarget + 1500, waterMl, 4000);
+      waterSlider.max = maxWaterSlider;
+      waterSlider.value = waterMl;
+    }
+    if (waterTextEl) waterTextEl.textContent = `${waterMl} / ${waterTarget} ml (${(waterMl / 1000).toFixed(2)} L)`;
 
-    const stepPct = Math.min(100, Math.round((stepsCount / p.stepsTarget) * 100));
-    stepsSlider.max = p.stepsTarget;
-    stepsSlider.value = Math.min(stepsCount, p.stepsTarget);
+    const stepPct = stepsTarget > 0 ? Math.min(100, Math.round((stepsCount / stepsTarget) * 100)) : 0;
+    if (stepsSlider) {
+      stepsSlider.max = stepsTarget;
+      stepsSlider.value = Math.min(stepsCount, stepsTarget);
+    }
     if (stepsExactInput && document.activeElement !== stepsExactInput) {
       stepsExactInput.value = stepsCount;
     }
-    const extraBadge = stepsCount > p.stepsTarget ? ` (+${(stepsCount - p.stepsTarget).toLocaleString()} extra!)` : "";
-    document.getElementById("steps-text").textContent = `${stepsCount.toLocaleString()} / ${p.stepsTarget.toLocaleString()}${extraBadge}`;
-    document.getElementById("steps-pct").textContent = `${stepPct}%`;
-    document.getElementById("steps-ring").style.background = `conic-gradient(var(--orange) ${stepPct * 3.6}deg, var(--ring-track) 0deg)`;
-    document.getElementById("steps-distance").textContent = `~${(stepsCount * 0.00076).toFixed(2)} km walked today`;
+    const extraBadge = stepsCount > stepsTarget ? ` (+${(stepsCount - stepsTarget).toLocaleString()} extra!)` : "";
+    const stepsTextEl = document.getElementById("steps-text");
+    const stepsPctEl = document.getElementById("steps-pct");
+    const stepsRingEl = document.getElementById("steps-ring");
+    const stepsDistEl = document.getElementById("steps-distance");
+
+    if (stepsTextEl) stepsTextEl.textContent = `${stepsCount.toLocaleString()} / ${stepsTarget.toLocaleString()}${extraBadge}`;
+    if (stepsPctEl) stepsPctEl.textContent = `${stepPct}%`;
+    if (stepsRingEl) stepsRingEl.style.background = `conic-gradient(var(--orange) ${stepPct * 3.6}deg, var(--ring-track) 0deg)`;
+    if (stepsDistEl) stepsDistEl.textContent = `~${(stepsCount * 0.00076).toFixed(2)} km walked today`;
 
     renderCompactBadgesPreview(freshUsers[activeUser]);
   }
@@ -1132,11 +1196,14 @@ if (todayDateEl) {
     const freshUsers = getAllUsers();
     const { log } = getTodayLog(freshUsers, activeUser);
     log.waterMl = Math.max(0, Number(newVal) || 0);
+    freshUsers[activeUser].logs[getTodayKey()] = log;
     saveAllUsers(freshUsers);
     renderDashboard(false, true);
   }
 
-  waterSlider.addEventListener("input", () => setWater(waterSlider.value));
+  if (waterSlider) {
+    waterSlider.addEventListener("input", () => setWater(waterSlider.value));
+  }
 
   document.querySelectorAll(".water-container-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1148,21 +1215,28 @@ if (todayDateEl) {
     });
   });
 
-  document.getElementById("water-undo-btn").addEventListener("click", () => {
-    if (lastWaterAdded > 0) {
-      const freshUsers = getAllUsers();
-      const { log } = getTodayLog(freshUsers, activeUser);
-      setWater((Number(log.waterMl) || 0) - lastWaterAdded);
-      lastWaterAdded = 0;
-    }
-  });
+  const waterUndoBtn = document.getElementById("water-undo-btn");
+  if (waterUndoBtn) {
+    waterUndoBtn.addEventListener("click", () => {
+      if (lastWaterAdded > 0) {
+        const freshUsers = getAllUsers();
+        const { log } = getTodayLog(freshUsers, activeUser);
+        setWater((Number(log.waterMl) || 0) - lastWaterAdded);
+        lastWaterAdded = 0;
+      }
+    });
+  }
 
-  document.getElementById("water-reset-btn").addEventListener("click", () => setWater(0));
+  const waterResetBtn = document.getElementById("water-reset-btn");
+  if (waterResetBtn) {
+    waterResetBtn.addEventListener("click", () => setWater(0));
+  }
 
   function setSteps(newVal) {
     const freshUsers = getAllUsers();
     const { log } = getTodayLog(freshUsers, activeUser);
     log.steps = Math.max(0, Math.round(Number(newVal) || 0));
+    freshUsers[activeUser].logs[getTodayKey()] = log;
     saveAllUsers(freshUsers);
     renderDashboard(false, true);
   }
@@ -1175,7 +1249,9 @@ if (todayDateEl) {
     setSteps((Number(log.steps) || 0) + lastStepsAdded);
   }
 
-  stepsSlider.addEventListener("input", () => setSteps(stepsSlider.value));
+  if (stepsSlider) {
+    stepsSlider.addEventListener("input", () => setSteps(stepsSlider.value));
+  }
 
   const plusOneBtn = document.getElementById("steps-plus-one-btn");
   const minusOneBtn = document.getElementById("steps-minus-one-btn");
@@ -1192,33 +1268,44 @@ if (todayDateEl) {
     });
   });
 
-  document.getElementById("steps-undo-btn").addEventListener("click", () => {
-    if (lastStepsAdded !== 0) {
+  const stepsUndoBtn = document.getElementById("steps-undo-btn");
+  if (stepsUndoBtn) {
+    stepsUndoBtn.addEventListener("click", () => {
+      if (lastStepsAdded !== 0) {
+        const freshUsers = getAllUsers();
+        const { log } = getTodayLog(freshUsers, activeUser);
+        setSteps((Number(log.steps) || 0) - lastStepsAdded);
+        lastStepsAdded = 0;
+      }
+    });
+  }
+
+  const stepsResetBtn = document.getElementById("steps-reset-btn");
+  if (stepsResetBtn) {
+    stepsResetBtn.addEventListener("click", () => setSteps(0));
+  }
+
+  const checkAlertBtn = document.getElementById("check-alert-btn");
+  if (checkAlertBtn) {
+    checkAlertBtn.addEventListener("click", () => {
       const freshUsers = getAllUsers();
+      const p = freshUsers[activeUser].profile;
       const { log } = getTodayLog(freshUsers, activeUser);
-      setSteps((Number(log.steps) || 0) - lastStepsAdded);
-      lastStepsAdded = 0;
-    }
-  });
+      const minCal = Number(p.minCal) || 1400;
+      const maxCal = Number(p.maxCal) || 2200;
+      const netCal =
+        log.foods.reduce((s, i) => s + (Number(i && i.calories) || 0), 0) -
+        log.exercises.reduce((s, i) => s + (Number(i && i.calories) || 0), 0);
 
-  document.getElementById("steps-reset-btn").addEventListener("click", () => setSteps(0));
-
-  document.getElementById("check-alert-btn").addEventListener("click", () => {
-    const freshUsers = getAllUsers();
-    const p = freshUsers[activeUser].profile;
-    const { log } = getTodayLog(freshUsers, activeUser);
-    const netCal =
-      log.foods.reduce((s, i) => s + Number(i.calories), 0) -
-      log.exercises.reduce((s, i) => s + Number(i.calories), 0);
-
-    if (netCal > p.maxCal) {
-      showPopup("Calorie Overflow Warning", `You are ${Math.round(netCal - p.maxCal)} kcal over your daily limit!`);
-    } else if (netCal < p.minCal) {
-      showPopup("Low Calorie Reminder", `Your calorie intake is low. Go for ${Math.round(p.minCal - netCal)} more kcal before midnight!`);
-    } else {
-      showPopup("On Track!", `Great job! Your net calories (${Math.round(netCal)} kcal) are inside your Fitora target range.`);
-    }
-  });
+      if (netCal > maxCal) {
+        showPopup("Calorie Overflow Warning", `You are ${Math.round(netCal - maxCal)} kcal over your daily limit!`);
+      } else if (netCal < minCal) {
+        showPopup("Low Calorie Reminder", `Your calorie intake is low. Go for ${Math.round(minCal - netCal)} more kcal before midnight!`);
+      } else {
+        showPopup("On Track!", `Great job! Your net calories (${Math.round(netCal)} kcal) are inside your Fitora target range.`);
+      }
+    });
+  }
 
   // Avatar Click -> Profile & Cloud Scan Modal
   const syncModal = document.getElementById("cloud-sync-modal");
@@ -1238,8 +1325,8 @@ if (todayDateEl) {
       if (emailEl) emailEl.textContent = activeUser;
       if (ffiEl) ffiEl.textContent = `Fitora ID: ${ffi}`;
 
-      urlInput.value = getCloudDbUrl();
-      syncFb.textContent = "";
+      if (urlInput) urlInput.value = getCloudDbUrl();
+      if (syncFb) syncFb.textContent = "";
       syncModal.classList.add("show");
     }
 
@@ -1253,51 +1340,67 @@ if (todayDateEl) {
       });
     }
 
-    document.getElementById("close-cloud-sync-btn").addEventListener("click", () => {
-      syncModal.classList.remove("show");
-    });
+    const closeSyncBtn = document.getElementById("close-cloud-sync-btn");
+    if (closeSyncBtn) {
+      closeSyncBtn.addEventListener("click", () => {
+        syncModal.classList.remove("show");
+      });
+    }
 
-    document.getElementById("save-cloud-url-btn").addEventListener("click", () => {
-      localStorage.setItem("fittrack_cloud_db_url", urlInput.value.trim());
-      const fresh = getAllUsers();
-      pushUserToCloud(activeUser, fresh[activeUser]);
-      syncFb.textContent = "Cloud URL saved & your latest progress has been pushed!";
-    });
-
-    document.getElementById("pull-cloud-now-btn").addEventListener("click", async () => {
-      localStorage.setItem("fittrack_cloud_db_url", urlInput.value.trim());
-      syncFb.textContent = "Scanning cloud data...";
-      const data = await pullUserFromCloud(activeUser);
-      if (data) {
-        renderDashboard(false, false);
-        syncFb.textContent = "Scanned & synced latest progress from cloud!";
-      } else {
-        syncFb.textContent = "No newer cloud data found—try Save & Push Now first.";
-      }
-    });
-
-    document.getElementById("copy-account-backup-btn").addEventListener("click", () => {
-      const fresh = getAllUsers();
-      const key = "FSA-" + encodeSyncCode({ e: activeUser, u: fresh[activeUser] }).replace(/^FFI-/, "");
-      if (navigator.clipboard) navigator.clipboard.writeText(key).catch(() => {});
-      syncFb.textContent = "Full Account Sync Key copied! Paste it on your other device to restore everything.";
-    });
-
-    document.getElementById("apply-account-backup-btn").addEventListener("click", () => {
-      try {
-        const raw = document.getElementById("import-account-backup-input").value.trim().replace(/^FSA-/, "FFI-");
-        const parsed = decodeSyncCode(raw);
-        if (!parsed || !parsed.e || !parsed.u) throw new Error("Invalid key");
+    const saveCloudBtn = document.getElementById("save-cloud-url-btn");
+    if (saveCloudBtn) {
+      saveCloudBtn.addEventListener("click", () => {
+        if (urlInput) localStorage.setItem("fittrack_cloud_db_url", urlInput.value.trim());
         const fresh = getAllUsers();
-        fresh[parsed.e] = parsed.u;
-        saveAllUsers(fresh);
-        setSession(parsed.e, true);
-        syncFb.textContent = "Account restored! Reloading...";
-        setTimeout(() => window.location.reload(), 600);
-      } catch (err) {
-        syncFb.textContent = "Invalid Account Sync Key.";
-      }
-    });
+        pushUserToCloud(activeUser, fresh[activeUser]);
+        if (syncFb) syncFb.textContent = "Cloud URL saved & your latest progress has been pushed!";
+      });
+    }
+
+    const pullCloudBtn = document.getElementById("pull-cloud-now-btn");
+    if (pullCloudBtn) {
+      pullCloudBtn.addEventListener("click", async () => {
+        if (urlInput) localStorage.setItem("fittrack_cloud_db_url", urlInput.value.trim());
+        if (syncFb) syncFb.textContent = "Scanning cloud data...";
+        const data = await pullUserFromCloud(activeUser);
+        if (data && data.profile) {
+          renderDashboard(false, false);
+          if (syncFb) syncFb.textContent = "Scanned & synced latest progress from cloud!";
+        } else if (syncFb) {
+          syncFb.textContent = "No newer cloud data found—try Save & Push Now first.";
+        }
+      });
+    }
+
+    const copyBackupBtn = document.getElementById("copy-account-backup-btn");
+    if (copyBackupBtn) {
+      copyBackupBtn.addEventListener("click", () => {
+        const fresh = getAllUsers();
+        const key = "FSA-" + encodeSyncCode({ e: activeUser, u: fresh[activeUser] }).replace(/^FFI-/, "");
+        if (navigator.clipboard) navigator.clipboard.writeText(key).catch(() => {});
+        if (syncFb) syncFb.textContent = "Full Account Sync Key copied! Paste it on your other device to restore everything.";
+      });
+    }
+
+    const applyBackupBtn = document.getElementById("apply-account-backup-btn");
+    if (applyBackupBtn) {
+      applyBackupBtn.addEventListener("click", () => {
+        try {
+          const inputEl = document.getElementById("import-account-backup-input");
+          const raw = (inputEl ? inputEl.value : "").trim().replace(/^FSA-/, "FFI-");
+          const parsed = decodeSyncCode(raw);
+          if (!parsed || !parsed.e || !parsed.u) throw new Error("Invalid key");
+          const fresh = getAllUsers();
+          fresh[parsed.e] = parsed.u;
+          saveAllUsers(fresh);
+          setSession(parsed.e, true);
+          if (syncFb) syncFb.textContent = "Account restored! Reloading...";
+          setTimeout(() => window.location.reload(), 600);
+        } catch (err) {
+          if (syncFb) syncFb.textContent = "Invalid Account Sync Key.";
+        }
+      });
+    }
   }
 
   // Private Weekly / Monthly Weight Check-In Modal
@@ -1313,39 +1416,47 @@ if (todayDateEl) {
     const fresh = getAllUsers();
     const p = fresh[activeUser].profile;
     const freq = p.weightCheckFreq || "weekly";
-    checkinFreqEl.value = freq;
-    checkinDateEl.value = p.nextWeightCheckDate || getDefaultNextCheckinDate(freq);
-    checkinWeightEl.value = p.weight || 70;
+    if (checkinFreqEl) checkinFreqEl.value = freq;
+    if (checkinDateEl) checkinDateEl.value = p.nextWeightCheckDate || getDefaultNextCheckinDate(freq);
+    if (checkinWeightEl) checkinWeightEl.value = p.weight || 70;
     checkinModal.classList.add("show");
   }
 
   if (checkinModal && checkinForm) {
-    document.getElementById("close-checkin-btn").addEventListener("click", () => {
-      checkinModal.classList.remove("show");
-    });
+    const closeCheckinBtn = document.getElementById("close-checkin-btn");
+    if (closeCheckinBtn) {
+      closeCheckinBtn.addEventListener("click", () => {
+        checkinModal.classList.remove("show");
+      });
+    }
 
-    document.getElementById("snooze-checkin-btn").addEventListener("click", () => {
-      const fresh = getAllUsers();
-      fresh[activeUser].profile.nextWeightCheckDate = shiftDateKey(getTodayKey(), 2);
-      saveAllUsers(fresh);
-      checkinModal.classList.remove("show");
-    });
+    const snoozeCheckinBtn = document.getElementById("snooze-checkin-btn");
+    if (snoozeCheckinBtn) {
+      snoozeCheckinBtn.addEventListener("click", () => {
+        const fresh = getAllUsers();
+        fresh[activeUser].profile.nextWeightCheckDate = shiftDateKey(getTodayKey(), 2);
+        saveAllUsers(fresh);
+        checkinModal.classList.remove("show");
+      });
+    }
 
-    checkinFreqEl.addEventListener("change", () => {
-      checkinDateEl.value = getDefaultNextCheckinDate(checkinFreqEl.value);
-    });
+    if (checkinFreqEl) {
+      checkinFreqEl.addEventListener("change", () => {
+        if (checkinDateEl) checkinDateEl.value = getDefaultNextCheckinDate(checkinFreqEl.value);
+      });
+    }
 
     checkinForm.addEventListener("submit", (e) => {
       e.preventDefault();
-      const newW = Number(checkinWeightEl.value);
-      const freq = checkinFreqEl.value;
-      const nextDt = checkinDateEl.value || getDefaultNextCheckinDate(freq);
+      const newW = Number(checkinWeightEl ? checkinWeightEl.value : 0);
+      const freq = checkinFreqEl ? checkinFreqEl.value : "weekly";
+      const nextDt = (checkinDateEl && checkinDateEl.value) || getDefaultNextCheckinDate(freq);
       if (newW <= 0) return;
 
       const fresh = getAllUsers();
       fresh[activeUser].profile.weightCheckFreq = freq;
       fresh[activeUser].profile.nextWeightCheckDate = nextDt;
-      applyWeightUpdate(fresh, activeUser, newW, checkinRecalcEl.checked);
+      applyWeightUpdate(fresh, activeUser, newW, Boolean(checkinRecalcEl && checkinRecalcEl.checked));
       checkinModal.classList.remove("show");
       renderDashboard(false, false);
     });
