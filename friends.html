@@ -8,6 +8,23 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Fitora — Friends & Progress</title>
   <link rel="stylesheet" href="style.css" />
+  <style>
+    .friend-badge-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .mini-flex-badge {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(34, 197, 94, 0.14);
+      border: 1px solid rgba(34, 197, 94, 0.4);
+      color: #4ade80;
+      font-weight: 600;
+    }
+  </style>
 </head>
 <body class="dashboard-body">
   <div class="container wide">
@@ -15,7 +32,7 @@
     <div class="top-bar">
       <div>
         <h1>Fitora Squad & Progress</h1>
-        <p class="date-label">App-to-app invites, calorie & workout comparison (weight stays private)</p>
+        <p class="date-label">Share your FFI link, flex earned badges & compare daily progress</p>
       </div>
       <a href="home.html" class="icon-btn">← Back to Home</a>
     </div>
@@ -30,30 +47,31 @@
             Your Fitora ID: <strong id="my-fittrack-id" style="color: var(--primary);">FFI-USER</strong>
           </div>
           <div class="log-meta" id="my-friend-summary">0 steps • 0 kcal burned • 0 kcal intake</div>
+          <div class="friend-badge-row" id="my-friend-badges"></div>
         </div>
       </div>
 
       <div class="quick-controls" style="margin-top: 0;">
-        <button type="button" class="chip-btn primary" id="copy-sync-code-btn">📋 Copy My App Invite</button>
+        <button type="button" class="chip-btn primary" id="copy-sync-code-btn">🔗 Copy FFI Invite Link</button>
         <button type="button" class="chip-btn" id="whatsapp-share-btn" style="background: var(--green-soft); color: var(--green); border-color: var(--green-border);">
-          💬 Invite Friend on WhatsApp
+          💬 Share App + FFI on WhatsApp
         </button>
       </div>
       <div class="log-meta" style="margin-top: 8px;">
-        🔒 Your body weight is kept strictly private and never included in Fitora invites.
+        🔒 Your body weight stays strictly private; only your steps, calories, workouts & badges are shared.
       </div>
-      <div id="sync-share-feedback" class="log-meta" style="margin-top: 6px; display: none;"></div>
+      <div id="sync-share-feedback" class="log-meta" style="margin-top: 6px; display: none; color: #4ade80;"></div>
     </div>
 
     <!-- Connect via Friend's Fitora App Invite -->
     <div class="plan-box">
-      <h3>🔗 Connect With a Fitora Friend</h3>
+      <h3>🔗 Add a Fitora Friend</h3>
       <p class="plan-note">
-        Ask your friend to open Fitora, set up their account, and send their <strong>FFI-...</strong> app invite code.
+        Paste your friend's <strong>Fitora Invite Link</strong> or <strong>FFI-...</strong> code below to add and track them.
       </p>
       <div style="display: flex; gap: 8px;">
-        <input type="text" id="friend-code-input" placeholder="Paste friend's FFI-... app code" />
-        <button type="button" class="chip-btn primary" id="import-friend-btn" style="white-space: nowrap;">Connect App</button>
+        <input type="text" id="friend-code-input" placeholder="Paste friend's Fitora link or FFI-... code" />
+        <button type="button" class="chip-btn primary" id="import-friend-btn" style="white-space: nowrap;">Add Friend</button>
       </div>
       <div id="import-feedback" class="log-meta" style="margin-top: 6px; display: none;"></div>
     </div>
@@ -61,8 +79,12 @@
     <!-- Comparison Leaderboard -->
     <div class="plan-box">
       <div class="summary-header-row" style="margin-bottom: 10px;">
-        <h3>🏆 Fitness & Calorie Comparison</h3>
+        <h3>🏆 Competitive Leaderboard & Badges</h3>
         <span class="goal-badge" id="squad-count-badge">1 Fitora User</span>
+      </div>
+
+      <div style="display: flex; justify-content: flex-end; margin-bottom: 10px;">
+        <button type="button" class="chip-btn" id="scan-squad-btn">📡 Scan Friend Progress From Cloud</button>
       </div>
 
       <div class="lb-tabs">

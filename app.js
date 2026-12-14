@@ -125,8 +125,11 @@ function applyWeightUpdate(users, email, newWeight, recalcTargets = true) {
 }
 
 // ==========================================
-// 1. SESSION & AUTH HELPERS
+// 1. SESSION, CLOUD SYNC, BADGES & AUTH HELPERS
 // ==========================================
+const FITORA_APP_URL = "https://sarthakcode6090.github.io/fitora/";
+const DEFAULT_FITORA_CLOUD_URL = "https://fitora-fit-sync-default-rtdb.asia-southeast1.firebasedatabase.app";
+
 function getLoggedInUser() {
   const saved = localStorage.getItem("fittrack_session") || sessionStorage.getItem("fittrack_session");
   return saved ? saved.trim().toLowerCase() : null;
@@ -136,8 +139,119 @@ function getAllUsers() {
   return JSON.parse(localStorage.getItem("fittrack_users") || "{}");
 }
 
+function getCloudDbUrl() {
+  const override = (localStorage.getItem("fittrack_cloud_db_url") || "").trim().replace(/\/+$/, "");
+  return override || DEFAULT_FITORA_CLOUD_URL.trim().replace(/\/+$/, "");
+}
+
+function emailToCloudKey(email) {
+  return email.trim().toLowerCase().replace(/[^a-z0-9]/g, "_");
+}
+
+function buildPublicSquadSnapshot(email, userObj) {
+  const p = (userObj && userObj.profile) || {};
+  const today = getTodayKey();
+  const log = (userObj && userObj.logs && userObj.logs[today]) || { foods: [], exercises: [], waterMl: 0, steps: 0 };
+  const calBurned = Math.round((log.exercises || []).reduce((s, e) => s + Number(e.calories || 0), 0));
+  const calTaken = Math.round((log.foods || []).reduce((s, f) => s + Number(f.calories || 0), 0));
+  const steps = Number(log.steps) || 0;
+  const workouts = (log.exercises || []).length;
+  const inRange = calTaken >= (p.minCal || 0) && calTaken <= (p.maxCal || 99999);
+
+  const logs = (userObj && userObj.logs) || {};
+  const prevKeys = Object.keys(logs).filter((k) => k < today).sort().slice(-7);
+  let improvement = Math.round(calBurned + steps * 0.02);
+  if (prevKeys.length) {
+    const avgPrevBurn =
+      prevKeys.reduce((s, k) => s + (logs[k].exercises || []).reduce((a, e) => a + Number(e.calories || 0), 0), 0) /
+      prevKeys.length;
+    const avgPrevSteps =
+      prevKeys.reduce((s, k) => s + Number(logs[k].steps || 0), 0) / prevKeys.length;
+    improvement = Math.round((calBurned - avgPrevBurn) + (steps - avgPrevSteps) * 0.02);
+  }
+
+  const earnedBadges = computeUserBadges(userObj)
+    .filter((b) => b.unlocked)
+    .map((b) => `${b.icon} ${b.title}`);
+
+  const prefix = email.split("@")[0].replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, 6) || "USER";
+  const ffiId =
+    userObj && userObj.fittrackId && String(userObj.fittrackId).startsWith("FFI-")
+      ? userObj.fittrackId
+      : `FFI-${prefix}-100`;
+
+  // Intentionally excludes body weight to keep weight private
+  return {
+    id: ffiId,
+    name: p.name || email.split("@")[0],
+    avatar: p.avatar || "🏋️",
+    steps,
+    calBurned,
+    calTaken,
+    workouts,
+    inRange,
+    improvement,
+    badges: earnedBadges,
+    date: today,
+    updatedAt: Date.now()
+  };
+}
+
+function pushUserToCloud(email, userObj) {
+  const dbUrl = getCloudDbUrl();
+  if (!dbUrl || !email || !userObj) return;
+  const key = emailToCloudKey(email);
+  fetch(`${dbUrl}/fitora_users/${key}.json`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(userObj)
+  }).catch(() => {});
+
+  const snap = buildPublicSquadSnapshot(email, userObj);
+  fetch(`${dbUrl}/fitora_squad/${snap.id}.json`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(snap)
+  }).catch(() => {});
+}
+
+async function pullUserFromCloud(email) {
+  const dbUrl = getCloudDbUrl();
+  if (!dbUrl || !email) return null;
+  try {
+    const key = emailToCloudKey(email);
+    const res = await fetch(`${dbUrl}/fitora_users/${key}.json`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data && typeof data === "object") {
+      const users = getAllUsers();
+      users[email.trim().toLowerCase()] = data;
+      localStorage.setItem("fittrack_users", JSON.stringify(users));
+      return data;
+    }
+  } catch (e) {}
+  return null;
+}
+
+async function fetchSquadMemberFromCloud(ffiId) {
+  const dbUrl = getCloudDbUrl();
+  if (!dbUrl || !ffiId) return null;
+  try {
+    const res = await fetch(`${dbUrl}/fitora_squad/${encodeURIComponent(ffiId)}.json`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data && data.id ? data : null;
+  } catch (e) {
+    return null;
+  }
+}
+
 function saveAllUsers(users) {
   localStorage.setItem("fittrack_users", JSON.stringify(users));
+  const active = getLoggedInUser();
+  if (active && users[active]) {
+    pushUserToCloud(active, users[active]);
+  }
 }
 
 function setSession(email, rememberMe) {
@@ -148,6 +262,10 @@ function setSession(email, rememberMe) {
     localStorage.setItem("fittrack_session", normalized);
   } else {
     sessionStorage.setItem("fittrack_session", normalized);
+  }
+  const users = getAllUsers();
+  if (users[normalized]) {
+    pushUserToCloud(normalized, users[normalized]);
   }
 }
 
@@ -164,23 +282,73 @@ function isStrongPassword(pwd) {
   return r.hasLen && r.hasCap && r.hasSpec;
 }
 
+function computeUserBadges(userObj) {
+  const p = (userObj && userObj.profile) || {};
+  const logs = (userObj && userObj.logs) || {};
+  const minCal = Number(p.minCal) || 1400;
+  const maxCal = Number(p.maxCal) || 2200;
+  const waterTarget = Number(p.waterTarget) || 2500;
+  const stepsTarget = Number(p.stepsTarget) || 8000;
+  const proteinTarget = Number(p.proteinTarget) || 100;
+
+  let perfectCalDays = 0;
+  let perfectWaterDays = 0;
+  let perfectStepDays = 0;
+  let perfectProteinDays = 0;
+  let workoutDays = 0;
+  let allRounderDays = 0;
+
+  Object.keys(logs).forEach((k) => {
+    const d = logs[k] || {};
+    const taken = (d.foods || []).reduce((s, f) => s + Number(f.calories || 0), 0);
+    const prot = (d.foods || []).reduce((s, f) => s + Number(f.protein || 0), 0);
+    const lost = (d.exercises || []).reduce((s, e) => s + Number(e.calories || 0), 0);
+    const net = taken - lost;
+    const water = Number(d.waterMl) || 0;
+    const steps = Number(d.steps) || 0;
+    const hasWorkout = (d.exercises || []).length > 0;
+
+    const calOk = taken > 0 && net >= minCal && net <= maxCal;
+    const waterOk = water >= waterTarget;
+    const stepOk = steps >= stepsTarget;
+    const protOk = prot >= proteinTarget;
+
+    if (calOk) perfectCalDays++;
+    if (waterOk) perfectWaterDays++;
+    if (stepOk) perfectStepDays++;
+    if (protOk) perfectProteinDays++;
+    if (hasWorkout) workoutDays++;
+    if (calOk && waterOk && stepOk) allRounderDays++;
+  });
+
+  return [
+    { id: "cal30", icon: "🔥", title: "30D Calorie Master", desc: "1 month in target calorie range", current: perfectCalDays, target: 30, unlocked: perfectCalDays >= 30 },
+    { id: "water30", icon: "💧", title: "30D Hydration Pro", desc: "1 month hitting water target", current: perfectWaterDays, target: 30, unlocked: perfectWaterDays >= 30 },
+    { id: "steps30", icon: "👟", title: "30D Step Legend", desc: "1 month hitting step target", current: perfectStepDays, target: 30, unlocked: perfectStepDays >= 30 },
+    { id: "prot14", icon: "🥩", title: "Protein Machine", desc: "14 days hitting protein target", current: perfectProteinDays, target: 14, unlocked: perfectProteinDays >= 14 },
+    { id: "wk15", icon: "🏋️", title: "Iron Consistency", desc: "15 workout days logged", current: workoutDays, target: 15, unlocked: workoutDays >= 15 },
+    { id: "all7", icon: "👑", title: "7D Triple Crown", desc: "7 days hitting cal + water + steps", current: allRounderDays, target: 7, unlocked: allRounderDays >= 7 }
+  ];
+}
+
 // ==========================================
 // 2. LOGIN / SIGN-UP / FORGOT PASSWORD LOGIC (index.html)
 // ==========================================
 const authForm = document.getElementById("auth-form");
 if (authForm) {
-  // Pre-logged-in auto-redirect
   const activeUser = getLoggedInUser();
   if (activeUser) {
-    const users = getAllUsers();
-    if (users[activeUser] && users[activeUser].profile) {
-      window.location.replace("home.html");
-    } else if (users[activeUser]) {
-      window.location.replace("setup.html");
-    } else {
-      localStorage.removeItem("fittrack_session");
-      sessionStorage.removeItem("fittrack_session");
-    }
+    pullUserFromCloud(activeUser).finally(() => {
+      const users = getAllUsers();
+      if (users[activeUser] && users[activeUser].profile) {
+        window.location.replace("home.html");
+      } else if (users[activeUser]) {
+        window.location.replace("setup.html");
+      } else {
+        localStorage.removeItem("fittrack_session");
+        sessionStorage.removeItem("fittrack_session");
+      }
+    });
   }
 
   let isSignUp = false;
@@ -191,6 +359,25 @@ if (authForm) {
   const toggleWrapEl = document.getElementById("toggle-auth-wrap");
   const errorEl = document.getElementById("auth-error");
   const successEl = document.getElementById("auth-success");
+
+  const popupModal = document.getElementById("auth-popup-modal");
+  const popupTitle = document.getElementById("auth-popup-title");
+  const popupMsg = document.getElementById("auth-popup-message");
+  const closePopupBtn = document.getElementById("close-auth-popup-btn");
+
+  function showAuthPopup(title, message) {
+    if (popupModal && popupTitle && popupMsg) {
+      popupTitle.textContent = title;
+      popupMsg.textContent = message;
+      popupModal.classList.add("show");
+    } else {
+      alert(`${title}\n\n${message}`);
+    }
+  }
+
+  if (closePopupBtn && popupModal) {
+    closePopupBtn.addEventListener("click", () => popupModal.classList.remove("show"));
+  }
 
   const passwordInput = document.getElementById("password");
   const eyeBtn = document.getElementById("toggle-password-eye");
@@ -214,10 +401,11 @@ if (authForm) {
     successEl.style.display = "none";
   }
 
-  function showError(msg) {
+  function showError(msg, popupTitleText = "Alert") {
     successEl.style.display = "none";
     errorEl.textContent = msg;
     errorEl.style.display = "block";
+    showAuthPopup(popupTitleText, msg);
   }
 
   function showSuccess(msg) {
@@ -260,7 +448,6 @@ if (authForm) {
     updateChecklist(resetPasswordInput.value, resetChkLen, resetChkCap, resetChkSpec);
   });
 
-  // Switch between Login and Sign Up
   toggleEl.addEventListener("click", () => {
     isSignUp = !isSignUp;
     clearMessages();
@@ -287,7 +474,6 @@ if (authForm) {
     }
   });
 
-  // Forgot Password view
   forgotBtn.addEventListener("click", () => {
     clearMessages();
     authForm.style.display = "none";
@@ -315,20 +501,25 @@ if (authForm) {
     forgotBtn.style.display = "inline-block";
   });
 
-  forgotForm.addEventListener("submit", (e) => {
+  forgotForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     clearMessages();
     const email = resetEmailInput.value.trim().toLowerCase();
     const newPwd = resetPasswordInput.value;
-    const users = getAllUsers();
+    let users = getAllUsers();
+
+    if (!users[email] && getCloudDbUrl()) {
+      await pullUserFromCloud(email);
+      users = getAllUsers();
+    }
 
     if (!users[email]) {
-      showError("No Fitora account was found with this email address.");
+      showError("Invalid password. No ID created before with this email.", "Account Not Found");
       return;
     }
 
     if (!isStrongPassword(newPwd)) {
-      showError("Please complete all 3 password checklist requirements before resetting.");
+      showError("Please complete all 3 password checklist requirements before resetting.", "Weak Password");
       return;
     }
 
@@ -342,23 +533,27 @@ if (authForm) {
     }, 600);
   });
 
-  // Main Login / Sign-Up Submit
-  authForm.addEventListener("submit", (e) => {
+  authForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     clearMessages();
     const email = document.getElementById("email").value.trim().toLowerCase();
     const password = passwordInput.value;
     const rememberMe = document.getElementById("remember-me").checked;
-    const users = getAllUsers();
+    let users = getAllUsers();
+
+    if (getCloudDbUrl()) {
+      await pullUserFromCloud(email);
+      users = getAllUsers();
+    }
 
     if (isSignUp) {
       if (users[email]) {
-        showError("Already an account exists with this email. Please login or use Forgot password.");
+        showError("This account is already created, please log in.", "Account Exists");
         return;
       }
 
       if (!isStrongPassword(password)) {
-        showError("Please complete all 3 password checklist requirements.");
+        showError("Please complete all 3 password checklist requirements.", "Weak Password");
         return;
       }
 
@@ -367,8 +562,12 @@ if (authForm) {
       setSession(email, rememberMe);
       window.location.href = "setup.html";
     } else {
-      if (!users[email] || users[email].password !== password) {
-        showError("Invalid email or password.");
+      if (!users[email]) {
+        showError("Invalid password. No ID created before with this email.", "Invalid Password");
+        return;
+      }
+      if (users[email].password !== password) {
+        showError("Invalid password.", "Invalid Password");
         return;
       }
       setSession(email, rememberMe);
@@ -609,7 +808,7 @@ function getTodayLog(users, email) {
 }
 
 // ==========================================
-// 5. HOME DASHBOARD LOGIC (home.html — Today Only + Midnight Reset)
+// 5. HOME DASHBOARD LOGIC (home.html)
 // ==========================================
 const todayDateEl = document.getElementById("today-date");
 if (todayDateEl) {
@@ -625,6 +824,10 @@ if (todayDateEl) {
   let currentSystemDay = getTodayKey();
   let lastWaterAdded = 0;
   let lastStepsAdded = 0;
+
+  pullUserFromCloud(activeUser).then((synced) => {
+    if (synced) renderDashboard(false, false);
+  });
 
   document.getElementById("logout-btn").addEventListener("click", () => {
     localStorage.removeItem("fittrack_session");
@@ -646,10 +849,59 @@ if (todayDateEl) {
     alertModal.classList.remove("show");
   });
 
+  const REMINDER_COOLDOWN_MS = 3 * 60 * 60 * 1000;
+  function canShowTimedReminder(type) {
+    const storageKey = `fittrack_cooldown_${activeUser}_${type}`;
+    const lastShown = Number(localStorage.getItem(storageKey) || 0);
+    const now = Date.now();
+    if (now - lastShown >= REMINDER_COOLDOWN_MS) {
+      localStorage.setItem(storageKey, String(now));
+      return true;
+    }
+    return false;
+  }
+
+  function triggerGoalCelebration(goalKey, title, message) {
+    const today = getTodayKey();
+    const doneKey = `fittrack_goal_done_${activeUser}_${today}_${goalKey}`;
+    if (!localStorage.getItem(doneKey)) {
+      localStorage.setItem(doneKey, "1");
+      showPopup(title, message);
+    }
+  }
+
   const waterSlider = document.getElementById("water-slider");
   const stepsSlider = document.getElementById("steps-slider");
+  const stepsExactInput = document.getElementById("steps-exact-input");
 
-  function renderDashboard(autoCheckPopup = false) {
+  function renderBadgesShelf(userObj) {
+    const gridEl = document.getElementById("home-badges-grid");
+    const countEl = document.getElementById("badges-unlocked-count");
+    if (!gridEl) return;
+
+    const badges = computeUserBadges(userObj);
+    const unlockedCount = badges.filter((b) => b.unlocked).length;
+    if (countEl) countEl.textContent = `${unlockedCount} / ${badges.length} Unlocked`;
+
+    gridEl.innerHTML = "";
+    badges.forEach((b) => {
+      const pct = Math.min(100, Math.round((b.current / b.target) * 100));
+      const tile = document.createElement("div");
+      tile.className = `badge-tile ${b.unlocked ? "unlocked" : ""}`;
+      tile.innerHTML = `
+        <div class="badge-tile-top">
+          <span>${b.icon}</span>
+          <span style="font-size:11px; font-weight:700;">${b.unlocked ? "EARNED" : `${b.current}/${b.target}`}</span>
+        </div>
+        <strong style="font-size:13px;">${b.title}</strong>
+        <span style="font-size:11px; opacity:0.85;">${b.desc}</span>
+        <div class="badge-progress-bar"><div class="badge-progress-fill" style="width:${pct}%"></div></div>
+      `;
+      gridEl.appendChild(tile);
+    });
+  }
+
+  function renderDashboard(autoCheckPopup = false, checkCelebrations = false) {
     const freshUsers = getAllUsers();
     const p = freshUsers[activeUser].profile;
     const { key, log } = getTodayLog(freshUsers, activeUser);
@@ -674,7 +926,21 @@ if (todayDateEl) {
     const waterMl = Number(log.waterMl) || 0;
     const stepsCount = Number(log.steps) || 0;
 
-    // Progressive Motivation Quote & Daily Cycle Status
+    if (checkCelebrations) {
+      if (waterMl >= p.waterTarget) {
+        triggerGoalCelebration("water", "💧 Hydration Goal Completed!", `Awesome job! You hit your daily water target of ${p.waterTarget} ml.`);
+      }
+      if (stepsCount >= p.stepsTarget) {
+        triggerGoalCelebration("steps", "👟 Daily Step Target Crushed!", `You reached ${stepsCount.toLocaleString()} steps today—past your ${p.stepsTarget.toLocaleString()} target!`);
+      }
+      if (proteinTaken >= p.proteinTarget) {
+        triggerGoalCelebration("protein", "🥩 Protein Target Hit!", `You reached ${Math.round(proteinTaken)}g / ${p.proteinTarget}g protein today!`);
+      }
+      if (calTaken > 0 && netCal >= p.minCal && netCal <= p.maxCal) {
+        triggerGoalCelebration("calories", "🎯 Calorie Range Achieved!", `Your net calories (${Math.round(netCal)} kcal) are right inside your ${p.minCal}–${p.maxCal} kcal goal!`);
+      }
+    }
+
     const quotes = [
       "“Small daily wins complete the cycle—stay patient, hit your range, and keep moving forward.”",
       "“Consistency beats intensity when patience is your anchor. Every logged meal and rep counts.”",
@@ -737,7 +1003,7 @@ if (todayDateEl) {
       pill.textContent = "Overflowing!";
       pill.className = "status-pill status-over";
       statusMsg.textContent = `Over your daily limit by ${overBy} kcal.`;
-      if (autoCheckPopup) {
+      if (autoCheckPopup && canShowTimedReminder("overflow")) {
         showPopup("Calorie Overflow Warning", `Your calories are overflowing by ${overBy} kcal today!`);
       }
     } else if (netCal < p.minCal) {
@@ -746,7 +1012,7 @@ if (todayDateEl) {
       pill.textContent = "Low Intake";
       pill.className = "status-pill status-low";
       statusMsg.textContent = `Need ${shortBy} more kcal before midnight.`;
-      if (autoCheckPopup && new Date().getHours() >= 18) {
+      if (autoCheckPopup && new Date().getHours() >= 18 && canShowTimedReminder("low")) {
         showPopup("Low Calorie Reminder", `Your calorie intake is low. Go for ${shortBy} more kcal before midnight.`);
       }
     } else {
@@ -765,13 +1031,18 @@ if (todayDateEl) {
     document.getElementById("water-text").textContent = `${waterMl} / ${p.waterTarget} ml (${(waterMl / 1000).toFixed(2)} L)`;
 
     const stepPct = Math.min(100, Math.round((stepsCount / p.stepsTarget) * 100));
-    const maxStepsSlider = Math.max(p.stepsTarget + 10000, stepsCount + 5000, 25000);
-    stepsSlider.max = maxStepsSlider;
-    stepsSlider.value = stepsCount;
-    document.getElementById("steps-text").textContent = `${stepsCount.toLocaleString()} / ${p.stepsTarget.toLocaleString()}`;
+    stepsSlider.max = p.stepsTarget;
+    stepsSlider.value = Math.min(stepsCount, p.stepsTarget);
+    if (stepsExactInput && document.activeElement !== stepsExactInput) {
+      stepsExactInput.value = stepsCount;
+    }
+    const extraBadge = stepsCount > p.stepsTarget ? ` (+${(stepsCount - p.stepsTarget).toLocaleString()} extra!)` : "";
+    document.getElementById("steps-text").textContent = `${stepsCount.toLocaleString()} / ${p.stepsTarget.toLocaleString()}${extraBadge}`;
     document.getElementById("steps-pct").textContent = `${stepPct}%`;
     document.getElementById("steps-ring").style.background = `conic-gradient(var(--orange) ${stepPct * 3.6}deg, var(--ring-track) 0deg)`;
     document.getElementById("steps-distance").textContent = `~${(stepsCount * 0.00076).toFixed(2)} km walked today`;
+
+    renderBadgesShelf(freshUsers[activeUser]);
   }
 
   function setWater(newVal) {
@@ -779,7 +1050,7 @@ if (todayDateEl) {
     const { log } = getTodayLog(freshUsers, activeUser);
     log.waterMl = Math.max(0, Number(newVal) || 0);
     saveAllUsers(freshUsers);
-    renderDashboard(false);
+    renderDashboard(false, true);
   }
 
   waterSlider.addEventListener("input", () => setWater(waterSlider.value));
@@ -810,11 +1081,11 @@ if (todayDateEl) {
     const { log } = getTodayLog(freshUsers, activeUser);
     log.steps = Math.max(0, Math.round(Number(newVal) || 0));
     saveAllUsers(freshUsers);
-    renderDashboard(false);
+    renderDashboard(false, true);
   }
 
   function addStepsDelta(delta) {
-    if (!delta || delta <= 0) return;
+    if (!delta) return;
     lastStepsAdded = Math.round(delta);
     const freshUsers = getAllUsers();
     const { log } = getTodayLog(freshUsers, activeUser);
@@ -823,6 +1094,15 @@ if (todayDateEl) {
 
   stepsSlider.addEventListener("input", () => setSteps(stepsSlider.value));
 
+  const plusOneBtn = document.getElementById("steps-plus-one-btn");
+  const minusOneBtn = document.getElementById("steps-minus-one-btn");
+  const exactSetBtn = document.getElementById("steps-exact-set-btn");
+  if (plusOneBtn) plusOneBtn.addEventListener("click", () => addStepsDelta(1));
+  if (minusOneBtn) minusOneBtn.addEventListener("click", () => addStepsDelta(-1));
+  if (exactSetBtn) exactSetBtn.addEventListener("click", () => {
+    if (stepsExactInput) setSteps(stepsExactInput.value);
+  });
+
   document.querySelectorAll(".step-preset-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       addStepsDelta(Number(btn.dataset.steps));
@@ -830,7 +1110,7 @@ if (todayDateEl) {
   });
 
   document.getElementById("steps-undo-btn").addEventListener("click", () => {
-    if (lastStepsAdded > 0) {
+    if (lastStepsAdded !== 0) {
       const freshUsers = getAllUsers();
       const { log } = getTodayLog(freshUsers, activeUser);
       setSteps((Number(log.steps) || 0) - lastStepsAdded);
@@ -857,7 +1137,63 @@ if (todayDateEl) {
     }
   });
 
-  // Private Weekly / Monthly Weight Check-In Modal
+  const syncModal = document.getElementById("cloud-sync-modal");
+  if (syncModal) {
+    const urlInput = document.getElementById("firebase-db-url");
+    const syncFb = document.getElementById("cloud-sync-feedback");
+
+    document.getElementById("open-cloud-sync-btn").addEventListener("click", () => {
+      urlInput.value = getCloudDbUrl();
+      syncFb.textContent = "";
+      syncModal.classList.add("show");
+    });
+
+    document.getElementById("close-cloud-sync-btn").addEventListener("click", () => {
+      syncModal.classList.remove("show");
+    });
+
+    document.getElementById("save-cloud-url-btn").addEventListener("click", () => {
+      localStorage.setItem("fittrack_cloud_db_url", urlInput.value.trim());
+      const fresh = getAllUsers();
+      pushUserToCloud(activeUser, fresh[activeUser]);
+      syncFb.textContent = "Cloud URL saved & your progress has been pushed!";
+    });
+
+    document.getElementById("pull-cloud-now-btn").addEventListener("click", async () => {
+      localStorage.setItem("fittrack_cloud_db_url", urlInput.value.trim());
+      const data = await pullUserFromCloud(activeUser);
+      if (data) {
+        renderDashboard(false, false);
+        syncFb.textContent = "Latest progress synced from cloud!";
+      } else {
+        syncFb.textContent = "No remote record found yet—try Save & Sync Now first.";
+      }
+    });
+
+    document.getElementById("copy-account-backup-btn").addEventListener("click", () => {
+      const fresh = getAllUsers();
+      const key = "FSA-" + encodeSyncCode({ e: activeUser, u: fresh[activeUser] }).replace(/^FFI-/, "");
+      if (navigator.clipboard) navigator.clipboard.writeText(key).catch(() => {});
+      syncFb.textContent = "Full Account Sync Key copied! Paste it on your other device to restore everything.";
+    });
+
+    document.getElementById("apply-account-backup-btn").addEventListener("click", () => {
+      try {
+        const raw = document.getElementById("import-account-backup-input").value.trim().replace(/^FSA-/, "FFI-");
+        const parsed = decodeSyncCode(raw);
+        if (!parsed || !parsed.e || !parsed.u) throw new Error("Invalid key");
+        const fresh = getAllUsers();
+        fresh[parsed.e] = parsed.u;
+        saveAllUsers(fresh);
+        setSession(parsed.e, true);
+        syncFb.textContent = "Account restored! Reloading...";
+        setTimeout(() => window.location.reload(), 600);
+      } catch (err) {
+        syncFb.textContent = "Invalid Account Sync Key.";
+      }
+    });
+  }
+
   const checkinModal = document.getElementById("weight-checkin-modal");
   const checkinForm = document.getElementById("weight-checkin-form");
   const checkinFreqEl = document.getElementById("checkin-freq");
@@ -904,7 +1240,7 @@ if (todayDateEl) {
       fresh[activeUser].profile.nextWeightCheckDate = nextDt;
       applyWeightUpdate(fresh, activeUser, newW, checkinRecalcEl.checked);
       checkinModal.classList.remove("show");
-      renderDashboard(false);
+      renderDashboard(false, false);
     });
 
     const pInit = getAllUsers()[activeUser].profile;
@@ -920,11 +1256,11 @@ if (todayDateEl) {
     }
   }
 
-  renderDashboard(true);
+  renderDashboard(true, false);
 
   setInterval(() => {
     if (getTodayKey() !== currentSystemDay) {
-      renderDashboard(false);
+      renderDashboard(false, false);
     }
   }, 30000);
 }
@@ -984,7 +1320,7 @@ if (foodSearchInput) {
         <div class="food-result-title">${item.name}</div>
         <div class="food-result-meta">
           <strong>1 ${singularUnit} (${item.servingGrams}g):</strong> ${servingCal} kcal, ${servingProt}g protein
-           |  <strong>Per 100g:</strong> ${item.cal100} kcal, ${item.protein100}g protein
+           |  <strong>Per 100g:</strong> ${item.cal100} kcal, ${item.protein100}g protein
         </div>
       `;
       card.addEventListener("click", () => selectFoodItem(item));
@@ -1522,7 +1858,7 @@ if (exSearchInput) {
       card.innerHTML = `
         <div class="food-result-title">${item.name} <span class="meal-tag" style="margin-left: 4px;">${item.category}</span></div>
         <div class="food-result-meta">
-          <strong>Impacts:</strong> ${item.impact}  |  <strong>~${est30} kcal</strong> / 30 mins
+          <strong>Impacts:</strong> ${item.impact}  |  <strong>~${est30} kcal</strong> / 30 mins
         </div>
       `;
       card.addEventListener("click", () => selectExItem(item));
@@ -2124,7 +2460,7 @@ function buildExerciseActionCard(ex, rx, userWeight, activeUser) {
       <span class="pack-weight-badge">${rx.weightLabel}</span>
     </div>
     <div class="log-meta">
-      <strong>Plan:</strong> ${rx.setsReps}  •  <strong>~${estBurn} kcal</strong> (${rx.mins} mins)
+      <strong>Plan:</strong> ${rx.setsReps}  •  <strong>~${estBurn} kcal</strong> (${rx.mins} mins)
     </div>
     <div class="pack-ex-actions">
       <a href="${searchUrl}" target="_blank" rel="noopener" class="form-demo-link">🎥 Form</a>
@@ -2267,13 +2603,14 @@ if (customPlannerGrid) {
 
   const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   const PACK_OPTIONS = [
+    { value: "custom", label: "⭐ My Custom Routine" },
     { value: "chest", label: "Chest & Triceps" },
     { value: "back", label: "Back & Biceps" },
     { value: "legs", label: "Legs & Glutes" },
     { value: "shoulders", label: "Shoulders & Core" },
     { value: "cardio", label: "Treadmill / Cardio" },
     { value: "fullbody", label: "Full Body" },
-    { value: "rest", label: "Rest / Recovery" }
+    { value: "rest", label: "Rest / Recovery Day" }
   ];
 
   let planMode = "weekly";
@@ -2298,16 +2635,91 @@ if (customPlannerGrid) {
       const base = getPresetWeek(userGoal);
       freshUsers[activeUser].customPlanner = {
         weekly: [...base],
-        monthly: { 1: [...base], 2: [...base], 3: [...base], 4: [...base] }
+        monthly: { 1: [...base], 2: [...base], 3: [...base], 4: [...base] },
+        customDayExercises: {}
       };
+      saveAllUsers(freshUsers);
+    }
+    if (!freshUsers[activeUser].customPlanner.customDayExercises) {
+      freshUsers[activeUser].customPlanner.customDayExercises = {};
       saveAllUsers(freshUsers);
     }
     return freshUsers;
   }
 
+  function getDayStorageKey() {
+    return planMode === "weekly" ? `w_${selectedDayIdx}` : `m_${activeMonthWeek}_${selectedDayIdx}`;
+  }
+
   function getCurrentWeekArray(freshUsers) {
     const cp = freshUsers[activeUser].customPlanner;
     return planMode === "weekly" ? cp.weekly : cp.monthly[activeMonthWeek];
+  }
+
+  function buildCustomDayExerciseCard(item, idx) {
+    const card = document.createElement("div");
+    card.className = "pack-ex-card";
+    card.innerHTML = `
+      <div class="pack-ex-top">
+        <div>
+          <strong>${item.name}</strong>
+          <div class="log-meta">Impacts: ${item.impact}</div>
+        </div>
+        <span class="pack-weight-badge">Custom • ${item.calories} kcal</span>
+      </div>
+      <div class="log-meta">
+        <strong>Plan:</strong> ${item.mins} mins ${item.notes ? `• ${item.notes}` : ""}
+      </div>
+      <div class="pack-ex-actions">
+        <div style="display:flex; gap:6px;">
+          <button type="button" class="chip-btn edit-custom-day-btn" data-idx="${idx}">✏️ Modify</button>
+          <button type="button" class="delete-btn del-custom-day-btn" data-idx="${idx}">Delete</button>
+        </div>
+        <button type="button" class="chip-btn primary log-custom-day-btn">+ Add to Today (Burns ${item.calories} kcal)</button>
+      </div>
+    `;
+
+    card.querySelector(".log-custom-day-btn").addEventListener("click", (e) => {
+      const btn = e.target;
+      const fresh = getAllUsers();
+      const { log } = getTodayLog(fresh, activeUser);
+      log.exercises.push({
+        name: item.name,
+        minutes: Number(item.mins) || 15,
+        calories: Number(item.calories) || 0,
+        impact: item.impact,
+        notes: item.notes || "Custom Planned Workout"
+      });
+      saveAllUsers(fresh);
+      btn.textContent = "✓ Logged to Today!";
+      btn.disabled = true;
+      setTimeout(() => {
+        btn.textContent = `+ Add to Today (Burns ${item.calories} kcal)`;
+        btn.disabled = false;
+      }, 1800);
+    });
+
+    card.querySelector(".edit-custom-day-btn").addEventListener("click", () => {
+      document.getElementById("edit-custom-ex-index").value = idx;
+      document.getElementById("plan-ex-name").value = item.name;
+      document.getElementById("plan-ex-impact").value = item.impact;
+      document.getElementById("plan-ex-mins").value = item.mins;
+      document.getElementById("plan-ex-cal").value = item.calories;
+      document.getElementById("plan-ex-notes").value = item.notes || "";
+      document.getElementById("custom-day-form-heading").textContent = `✏️ Modifying "${item.name}"`;
+      document.getElementById("save-custom-day-ex-btn").textContent = "Update Exercise";
+      document.getElementById("cancel-edit-day-ex-btn").style.display = "inline-block";
+    });
+
+    card.querySelector(".del-custom-day-btn").addEventListener("click", () => {
+      const updated = ensureUserPlanner();
+      const key = getDayStorageKey();
+      updated[activeUser].customPlanner.customDayExercises[key].splice(idx, 1);
+      saveAllUsers(updated);
+      renderPlanner();
+    });
+
+    return card;
   }
 
   function renderPlanner() {
@@ -2356,19 +2768,93 @@ if (customPlannerGrid) {
     });
 
     const chosenPackKey = weekArr[selectedDayIdx];
-    const packObj = GENDER_PACKS[userGender][chosenPackKey] || GENDER_PACKS[userGender].rest;
-    const weekNumForWeights = planMode === "monthly" ? activeMonthWeek : 2;
+    const dayKey = getDayStorageKey();
+    const customList = freshUsers[activeUser].customPlanner.customDayExercises[dayKey] || [];
+
+    const packTitle =
+      chosenPackKey === "custom"
+        ? "My Custom Routine"
+        : (GENDER_PACKS[userGender][chosenPackKey] || GENDER_PACKS[userGender].rest).title;
 
     document.getElementById("selected-plan-day-title").textContent =
-      `${DAY_NAMES[selectedDayIdx]} • ${packObj.title}`;
+      `${DAY_NAMES[selectedDayIdx]} • ${packTitle}`;
     document.getElementById("selected-plan-badge").textContent =
       planMode === "monthly" ? `Week ${activeMonthWeek} • ${userWeight} kg` : `${userWeight} kg`;
 
     const exListEl = document.getElementById("planner-exercises-list");
     exListEl.innerHTML = "";
-    packObj.exercises.forEach((ex) => {
-      const rx = computeExercisePrescription(ex, userWeight, plannerLevel, weekNumForWeights, userGoal);
-      exListEl.appendChild(buildExerciseActionCard(ex, rx, userWeight, activeUser));
+
+    customList.forEach((item, idx) => {
+      exListEl.appendChild(buildCustomDayExerciseCard(item, idx));
+    });
+
+    if (chosenPackKey !== "custom") {
+      const packObj = GENDER_PACKS[userGender][chosenPackKey] || GENDER_PACKS[userGender].rest;
+      const weekNumForWeights = planMode === "monthly" ? activeMonthWeek : 2;
+      packObj.exercises.forEach((ex) => {
+        const rx = computeExercisePrescription(ex, userWeight, plannerLevel, weekNumForWeights, userGoal);
+        exListEl.appendChild(buildExerciseActionCard(ex, rx, userWeight, activeUser));
+      });
+    } else if (customList.length === 0) {
+      exListEl.innerHTML = `<p class="empty-msg">No custom exercises added for ${DAY_NAMES[selectedDayIdx]} yet — add one above!</p>`;
+    }
+  }
+
+  const markRestBtn = document.getElementById("mark-day-rest-btn");
+  if (markRestBtn) {
+    markRestBtn.addEventListener("click", () => {
+      const updated = ensureUserPlanner();
+      const arr = getCurrentWeekArray(updated);
+      arr[selectedDayIdx] = "rest";
+      saveAllUsers(updated);
+      renderPlanner();
+    });
+  }
+
+  function resetCustomExForm() {
+    const editIdxEl = document.getElementById("edit-custom-ex-index");
+    const formEl = document.getElementById("custom-day-ex-form");
+    if (!editIdxEl || !formEl) return;
+    editIdxEl.value = "-1";
+    formEl.reset();
+    document.getElementById("plan-ex-mins").value = 15;
+    document.getElementById("plan-ex-cal").value = 90;
+    document.getElementById("custom-day-form-heading").textContent = "➕ Add Your Own Exercise to This Day";
+    document.getElementById("save-custom-day-ex-btn").textContent = "Save Exercise to Day";
+    document.getElementById("cancel-edit-day-ex-btn").style.display = "none";
+  }
+
+  const cancelEditBtn = document.getElementById("cancel-edit-day-ex-btn");
+  if (cancelEditBtn) cancelEditBtn.addEventListener("click", resetCustomExForm);
+
+  const customDayExForm = document.getElementById("custom-day-ex-form");
+  if (customDayExForm) {
+    customDayExForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const updated = ensureUserPlanner();
+      const key = getDayStorageKey();
+      if (!updated[activeUser].customPlanner.customDayExercises[key]) {
+        updated[activeUser].customPlanner.customDayExercises[key] = [];
+      }
+
+      const entry = {
+        name: document.getElementById("plan-ex-name").value.trim(),
+        impact: document.getElementById("plan-ex-impact").value.trim(),
+        mins: Number(document.getElementById("plan-ex-mins").value) || 15,
+        calories: Number(document.getElementById("plan-ex-cal").value) || 0,
+        notes: document.getElementById("plan-ex-notes").value.trim()
+      };
+
+      const editIdx = Number(document.getElementById("edit-custom-ex-index").value);
+      if (editIdx >= 0) {
+        updated[activeUser].customPlanner.customDayExercises[key][editIdx] = entry;
+      } else {
+        updated[activeUser].customPlanner.customDayExercises[key].push(entry);
+      }
+
+      saveAllUsers(updated);
+      resetCustomExForm();
+      renderPlanner();
     });
   }
 
@@ -2422,7 +2908,7 @@ if (customPlannerGrid) {
 }
 
 // ==========================================
-// 11. FRIENDS & PROGRESS COMPARISON (friends.html)
+// 11. FRIENDS, BADGE FLEX & PROGRESS COMPARISON (friends.html)
 // ==========================================
 const leaderboardListEl = document.getElementById("leaderboard-list");
 if (leaderboardListEl) {
@@ -2453,8 +2939,7 @@ if (leaderboardListEl) {
     const avgPrevSteps =
       prevKeys.reduce((s, k) => s + Number(logs[k].steps || 0), 0) / prevKeys.length;
 
-    const delta = (todayBurned - avgPrevBurn) + (todaySteps - avgPrevSteps) * 0.02;
-    return Math.round(delta);
+    return Math.round((todayBurned - avgPrevBurn) + (todaySteps - avgPrevSteps) * 0.02);
   }
 
   function getMyComparisonStats() {
@@ -2468,6 +2953,9 @@ if (leaderboardListEl) {
     const workouts = (log.exercises || []).length;
     const inRange = calTaken >= (p.minCal || 0) && calTaken <= (p.maxCal || 99999);
     const improvement = computeImprovementScore(freshUsers[activeUser], key, calBurned, steps);
+    const earnedBadges = computeUserBadges(freshUsers[activeUser])
+      .filter((b) => b.unlocked)
+      .map((b) => `${b.icon} ${b.title}`);
 
     return {
       id: ffiId,
@@ -2482,7 +2970,8 @@ if (leaderboardListEl) {
       calTaken,
       workouts,
       inRange,
-      improvement
+      improvement,
+      badges: earnedBadges
     };
   }
 
@@ -2492,6 +2981,50 @@ if (leaderboardListEl) {
     if (metric === "calTaken") return `${entry.calTaken} kcal`;
     const sign = entry.improvement > 0 ? "+" : "";
     return `${sign}${entry.improvement} pts`;
+  }
+
+  function extractInviteToken(rawInput) {
+    const trimmed = String(rawInput || "").trim();
+    if (!trimmed) return "";
+    const urlMatch = trimmed.match(/[?&]add=(FFI-[A-Za-z0-9+/=_-]+)/i);
+    if (urlMatch) return decodeURIComponent(urlMatch[1]);
+    const tokenMatch = trimmed.match(/(FFI-[A-Za-z0-9+/=]+)/);
+    return tokenMatch ? tokenMatch[1] : trimmed;
+  }
+
+  function importFriendFromInput(rawInput) {
+    const token = extractInviteToken(rawInput);
+    const data = decodeSyncCode(token);
+    if (!data || !data.n || !String(data.id || "").startsWith("FFI-")) {
+      throw new Error("Invalid invite");
+    }
+
+    const updated = getAllUsers();
+    if (!updated[activeUser].friends) updated[activeUser].friends = [];
+    const existing = updated[activeUser].friends.find((f) => f.id === data.id);
+
+    const entry = {
+      id: data.id,
+      name: String(data.n),
+      avatar: data.a || "🏃",
+      photo: "",
+      steps: Number(data.s) || 0,
+      calBurned: Number(data.b) || 0,
+      calTaken: Number(data.c) || 0,
+      workouts: Number(data.w) || 0,
+      inRange: Boolean(data.r),
+      improvement: Number(data.p) || 0,
+      badges: Array.isArray(data.bg) ? data.bg : []
+    };
+
+    if (existing) {
+      Object.assign(existing, entry);
+    } else {
+      updated[activeUser].friends.push(entry);
+    }
+
+    saveAllUsers(updated);
+    return entry;
   }
 
   function renderFriendsPage() {
@@ -2504,6 +3037,13 @@ if (leaderboardListEl) {
     document.getElementById("my-fittrack-id").textContent = me.id;
     document.getElementById("my-friend-summary").textContent =
       `${me.steps.toLocaleString()} steps • ${me.calBurned} kcal burned • ${me.calTaken} kcal intake • ${me.workouts} workouts`;
+
+    const myBadgesRow = document.getElementById("my-friend-badges");
+    if (myBadgesRow) {
+      myBadgesRow.innerHTML = me.badges.length
+        ? me.badges.map((b) => `<span class="mini-flex-badge">${b}</span>`).join("")
+        : `<span class="log-meta">No badges unlocked yet — keep your streak going!</span>`;
+    }
 
     const allMembers = [me, ...friends];
     allMembers.sort((a, b) => (Number(b[activeMetric]) || 0) - (Number(a[activeMetric]) || 0));
@@ -2521,6 +3061,9 @@ if (leaderboardListEl) {
           : m.improvement < 0
           ? `Below recent avg (${m.improvement})`
           : "Steady pace";
+      const badgesHtml = (m.badges && m.badges.length)
+        ? `<div class="friend-badge-row">${m.badges.map((b) => `<span class="mini-flex-badge">${b}</span>`).join("")}</div>`
+        : "";
 
       const row = document.createElement("div");
       row.className = `lb-row ${m.isMe ? "is-me" : ""}`;
@@ -2531,6 +3074,7 @@ if (leaderboardListEl) {
           <strong>${m.name} ${m.isMe ? "(You)" : ""}</strong>
           <div class="log-meta">${m.steps.toLocaleString()} steps • ${m.calBurned} burned • ${m.calTaken} intake • ${statusTag}</div>
           <div class="log-meta">${trendText}</div>
+          ${badgesHtml}
         </div>
         <div style="display:flex; align-items:center; gap:8px;">
           <div class="lb-score">${formatMetricValue(m, activeMetric)}</div>
@@ -2552,6 +3096,53 @@ if (leaderboardListEl) {
     });
   }
 
+  async function scanAllFriendsFromCloud() {
+    if (!getCloudDbUrl()) return false;
+    const fresh = getAllUsers();
+    const friends = fresh[activeUser].friends || [];
+    if (!friends.length) return true;
+
+    let updatedAny = false;
+    for (const f of friends) {
+      if (!f || !f.id) continue;
+      const remote = await fetchSquadMemberFromCloud(f.id);
+      if (remote) {
+        f.name = remote.name || f.name;
+        f.avatar = remote.avatar || f.avatar;
+        f.steps = Number(remote.steps) || 0;
+        f.calBurned = Number(remote.calBurned) || 0;
+        f.calTaken = Number(remote.calTaken) || 0;
+        f.workouts = Number(remote.workouts) || 0;
+        f.inRange = Boolean(remote.inRange);
+        f.improvement = Number(remote.improvement) || 0;
+        f.badges = Array.isArray(remote.badges) ? remote.badges : f.badges || [];
+        updatedAny = true;
+      }
+    }
+    if (updatedAny) {
+      localStorage.setItem("fittrack_users", JSON.stringify(fresh));
+      renderFriendsPage();
+    }
+    return true;
+  }
+
+  const scanBtn = document.getElementById("scan-squad-btn");
+  if (scanBtn) {
+    scanBtn.addEventListener("click", async () => {
+      const fb = document.getElementById("import-feedback");
+      scanBtn.disabled = true;
+      scanBtn.textContent = "📡 Scanning...";
+      await scanAllFriendsFromCloud();
+      scanBtn.disabled = false;
+      scanBtn.textContent = "📡 Scan Friend Progress From Cloud";
+      if (fb) {
+        fb.style.display = "block";
+        fb.style.color = "#4ade80";
+        fb.textContent = "Scanned latest friend progress from cloud!";
+      }
+    });
+  }
+
   document.querySelectorAll(".lb-tab").forEach((tab) => {
     tab.addEventListener("click", () => {
       document.querySelectorAll(".lb-tab").forEach((t) => t.classList.remove("active"));
@@ -2563,7 +3154,6 @@ if (leaderboardListEl) {
 
   function buildMyAppInviteCode() {
     const me = getMyComparisonStats();
-    // Intentionally excludes body weight to keep weight private
     return encodeSyncCode({
       id: me.id,
       n: me.name,
@@ -2574,22 +3164,29 @@ if (leaderboardListEl) {
       w: me.workouts,
       r: me.inRange ? 1 : 0,
       p: me.improvement,
+      bg: me.badges,
       d: me.date
     });
   }
 
-  document.getElementById("copy-sync-code-btn").addEventListener("click", () => {
+  function buildMyShareableInviteLink() {
     const code = buildMyAppInviteCode();
-    if (navigator.clipboard) navigator.clipboard.writeText(code).catch(() => {});
+    return `${FITORA_APP_URL}friends.html?add=${encodeURIComponent(code)}`;
+  }
+
+  document.getElementById("copy-sync-code-btn").addEventListener("click", () => {
+    const link = buildMyShareableInviteLink();
+    if (navigator.clipboard) navigator.clipboard.writeText(link).catch(() => {});
     const fb = document.getElementById("sync-share-feedback");
     fb.style.display = "block";
-    fb.textContent = "Fitora app invite copied! Share it with a friend who has Fitora so you can compare progress.";
+    fb.textContent = "Shareable FFI invite link copied! Anyone who pastes or opens it adds you directly.";
   });
 
   document.getElementById("whatsapp-share-btn").addEventListener("click", () => {
     const me = getMyComparisonStats();
     const code = buildMyAppInviteCode();
-    const msg = `🏋️ Let's compare on Fitora (FitoraFit • ${me.date})!\n👟 Steps: ${me.steps.toLocaleString()}\n🔥 Burned: ${me.calBurned} kcal\n🥗 Intake: ${me.calTaken} kcal\n\nOpen Fitora → Squad & paste my app invite:\n${code}`;
+    const badgesLine = me.badges.length ? `\n🏅 Badges: ${me.badges.join(", ")}` : "";
+    const msg = `🏋️ Join me & compete on Fitora!\nOpen App: ${FITORA_APP_URL}\n\n👟 Steps: ${me.steps.toLocaleString()}\n🔥 Burned: ${me.calBurned} kcal\n🥗 Intake: ${me.calTaken} kcal${badgesLine}\n\nMy FFI Friend Invite Code (paste in Squad → Add Friend):\n${code}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank");
   });
 
@@ -2598,45 +3195,41 @@ if (leaderboardListEl) {
     const fb = document.getElementById("import-feedback");
     fb.style.display = "block";
     try {
-      const data = decodeSyncCode(inp.value);
-      if (!data || !data.n || !String(data.id || "").startsWith("FFI-")) {
-        throw new Error("Invalid app invite");
-      }
-
-      const updated = getAllUsers();
-      if (!updated[activeUser].friends) updated[activeUser].friends = [];
-      const existing = updated[activeUser].friends.find((f) => f.id === data.id);
-
-      const entry = {
-        id: data.id,
-        name: String(data.n),
-        avatar: data.a || "🏃",
-        photo: "",
-        steps: Number(data.s) || 0,
-        calBurned: Number(data.b) || 0,
-        calTaken: Number(data.c) || 0,
-        workouts: Number(data.w) || 0,
-        inRange: Boolean(data.r),
-        improvement: Number(data.p) || 0
-      };
-
-      if (existing) {
-        Object.assign(existing, entry);
-      } else {
-        updated[activeUser].friends.push(entry);
-      }
-
-      saveAllUsers(updated);
+      const added = importFriendFromInput(inp.value);
       inp.value = "";
-      fb.textContent = `Connected with ${data.n} (${data.id}) on Fitora!`;
+      fb.style.color = "#4ade80";
+      fb.textContent = `Connected with ${added.name} (${added.id}) on Fitora!`;
       renderFriendsPage();
+      scanAllFriendsFromCloud();
     } catch (err) {
-      fb.textContent = "Please paste a valid Fitora app invite code starting with FFI-...";
+      fb.style.color = "#f87171";
+      fb.textContent = "Please paste a valid Fitora invite link or FFI-... code.";
     }
   });
 
+  const params = new URLSearchParams(window.location.search);
+  const autoAdd = params.get("add");
+  if (autoAdd) {
+    try {
+      const added = importFriendFromInput(autoAdd);
+      const fb = document.getElementById("import-feedback");
+      if (fb) {
+        fb.style.display = "block";
+        fb.style.color = "#4ade80";
+        fb.textContent = `Auto-added ${added.name} (${added.id}) to your Fitora Squad!`;
+      }
+      window.history.replaceState({}, "", "friends.html");
+    } catch (e) {}
+  }
+
+  const currentUsers = getAllUsers();
+  if (currentUsers[activeUser]) {
+    pushUserToCloud(activeUser, currentUsers[activeUser]);
+  }
   renderFriendsPage();
+  scanAllFriendsFromCloud();
 }
+
 // ==========================================
 // 12. PWA SERVICE WORKER REGISTRATION
 // ==========================================

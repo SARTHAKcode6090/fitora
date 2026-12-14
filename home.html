@@ -8,10 +8,75 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Fitora — Today (FitoraFit)</title>
   <link rel="stylesheet" href="style.css" />
+  <style>
+    .exact-step-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin: 10px 0 12px;
+      flex-wrap: wrap;
+    }
+    .exact-step-bar input {
+      flex: 1;
+      min-width: 110px;
+      padding: 8px 10px;
+      font-size: 14px;
+    }
+    .step-fine-btn {
+      padding: 8px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      background: rgba(148, 163, 184, 0.12);
+      color: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .badges-shelf-card {
+      margin-bottom: 18px;
+    }
+    .badges-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .badge-tile {
+      padding: 10px;
+      border-radius: 12px;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      background: rgba(148, 163, 184, 0.06);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      opacity: 0.55;
+    }
+    .badge-tile.unlocked {
+      opacity: 1;
+      border-color: rgba(34, 197, 94, 0.55);
+      background: linear-gradient(135deg, rgba(34, 197, 94, 0.14), rgba(59, 130, 246, 0.12));
+    }
+    .badge-tile-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 20px;
+    }
+    .badge-progress-bar {
+      height: 5px;
+      border-radius: 99px;
+      background: rgba(148, 163, 184, 0.25);
+      overflow: hidden;
+      margin-top: 4px;
+    }
+    .badge-progress-fill {
+      height: 100%;
+      background: #22c55e;
+    }
+  </style>
 </head>
 <body class="dashboard-body">
   <div class="container wide">
-    <!-- Top Header with Avatar + Welcome Name + Dark Mode Toggle -->
+    <!-- Top Header -->
     <div class="top-bar">
       <div class="welcome-user-wrap">
         <div class="user-avatar-badge" id="user-avatar-display">🏋️</div>
@@ -24,6 +89,7 @@
 
       <div class="top-actions">
         <button type="button" id="theme-toggle-btn" class="icon-btn" title="Switch Dark/Light Mode">🌙 Dark</button>
+        <button type="button" id="open-cloud-sync-btn" class="icon-btn" title="Sync Across Devices">☁️ Sync</button>
         <span class="goal-badge" id="goal-badge">Weight Loss</span>
         <a href="history.html" class="icon-btn primary-soft">Weekly Summary</a>
         <a href="setup.html" class="icon-btn">Edit Profile</a>
@@ -136,7 +202,7 @@
     </div>
 
     <!-- Interactive Step Counter -->
-    <div class="tracker-card steps-card" style="margin-bottom: 20px;">
+    <div class="tracker-card steps-card" style="margin-bottom: 18px;">
       <div class="steps-header">
         <div class="step-ring-wrap">
           <div class="step-ring" id="steps-ring">
@@ -153,7 +219,15 @@
         </a>
       </div>
 
-      <input type="range" id="steps-slider" class="interactive-slider steps-slider" min="0" max="25000" step="100" value="0" />
+      <input type="range" id="steps-slider" class="interactive-slider steps-slider" min="0" max="10000" step="100" value="0" />
+
+      <!-- Exact Step Fine-Tuner (+1 / -1 / Direct Input) -->
+      <div class="exact-step-bar">
+        <button type="button" class="step-fine-btn" id="steps-minus-one-btn">-1</button>
+        <input type="number" id="steps-exact-input" min="0" step="1" placeholder="Exact steps (e.g. 10437)" />
+        <button type="button" class="step-fine-btn" id="steps-plus-one-btn">+1</button>
+        <button type="button" class="chip-btn primary" id="steps-exact-set-btn">Set Exact</button>
+      </div>
 
       <div class="container-grid">
         <button type="button" class="container-btn step-preset-btn" data-steps="500">
@@ -184,6 +258,16 @@
       </div>
     </div>
 
+    <!-- Achievements & Badges Flex Shelf -->
+    <div class="tracker-card badges-shelf-card">
+      <div class="tracker-top">
+        <strong>🏅 Fitora Badges & Achievements</strong>
+        <span class="goal-badge" id="badges-unlocked-count">0 / 6 Unlocked</span>
+      </div>
+      <div class="log-meta">Earn badges through daily consistency and flex them automatically to your Fitora Squad.</div>
+      <div class="badges-grid" id="home-badges-grid"></div>
+    </div>
+
     <!-- Daily Logging Buttons -->
     <div class="home-section-label">Daily Logging</div>
     <div class="action-grid">
@@ -206,7 +290,7 @@
       </a>
       <a href="planner.html" class="big-action-btn planner-link-btn">
         <span class="big-title">📅 Make Your Plan</span>
-        <span class="big-sub">Build weekly or monthly routine</span>
+        <span class="big-sub">Custom exercises, rest days & routines</span>
       </a>
     </div>
 
@@ -214,7 +298,7 @@
     <div class="friends-teaser-card">
       <div>
         <strong>🏆 Compete With Friends on Fitora</strong>
-        <div class="log-meta">Invite Fitora users & compare calories, steps, and progress.</div>
+        <div class="log-meta">Share your FFI link on WhatsApp, compare stats & flex your earned badges.</div>
       </div>
       <a href="friends.html" class="chip-btn primary" style="text-decoration: none;">Open Fitora Squad →</a>
     </div>
@@ -225,7 +309,7 @@
     </div>
   </div>
 
-  <!-- Smart Warning Pop-Up Modal -->
+  <!-- Smart Warning / Goal Celebration Pop-Up Modal -->
   <div class="modal-overlay" id="alert-modal">
     <div class="modal-box">
       <h2 id="modal-title">Calorie Alert</h2>
@@ -277,6 +361,43 @@
           <button type="submit" class="btn">Save Weight</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Cross-Device Cloud Sync Modal -->
+  <div class="modal-overlay" id="cloud-sync-modal">
+    <div class="modal-box" style="max-width: 450px; text-align: left;">
+      <div class="summary-header-row" style="margin-bottom: 6px;">
+        <h2 style="margin: 0;">☁️ Cross-Device Account Sync</h2>
+        <button type="button" class="link-btn" id="close-cloud-sync-btn">✕</button>
+      </div>
+      <p class="plan-note" style="margin-bottom: 10px;">
+        Keep your progress identical across iPhone, Android, and Laptop when signing in with the same email.
+      </p>
+
+      <div class="form-group">
+        <label for="firebase-db-url">Cloud Database URL (Firebase Realtime DB)</label>
+        <input type="url" id="firebase-db-url" placeholder="https://fitora-fit-sync-default-rtdb.asia-southeast1.firebasedatabase.app" />
+        <small class="log-meta">Pre-configured via app code; override only if using a custom database.</small>
+      </div>
+      <div style="display: flex; gap: 8px; margin-bottom: 14px;">
+        <button type="button" class="chip-btn primary" id="save-cloud-url-btn">Save & Sync Now</button>
+        <button type="button" class="chip-btn" id="pull-cloud-now-btn">Pull Latest from Cloud</button>
+      </div>
+
+      <hr style="border-color: rgba(148,163,184,0.2); margin: 12px 0;" />
+
+      <div class="form-group">
+        <label>Instant Device Transfer Key (Backup / Offline)</label>
+        <div style="display: flex; gap: 8px; margin-bottom: 8px;">
+          <button type="button" class="chip-btn primary" id="copy-account-backup-btn">📋 Copy My Full Account Key</button>
+        </div>
+        <div style="display: flex; gap: 8px;">
+          <input type="text" id="import-account-backup-input" placeholder="Paste Fitora Account Key from other device" />
+          <button type="button" class="chip-btn" id="apply-account-backup-btn">Restore</button>
+        </div>
+      </div>
+      <div id="cloud-sync-feedback" class="log-meta" style="margin-top: 6px; color: #4ade80;"></div>
     </div>
   </div>
 
