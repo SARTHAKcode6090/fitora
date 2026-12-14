@@ -94,6 +94,29 @@ function getDefaultNextCheckinDate(freq = "weekly") {
   return shiftDateKey(getTodayKey(), days);
 }
 
+function calcStepCalories(steps, weightKg) {
+  const safeSteps = Math.max(0, Number(steps) || 0);
+  const safeWeight = Number(weightKg) > 0 ? Number(weightKg) : 70;
+  return Math.round(safeSteps * 0.04 * (safeWeight / 70));
+}
+
+function syncLogStepTotals(logRef) {
+  if (!logRef || typeof logRef !== "object") return 0;
+  if (!Array.isArray(logRef.exercises)) logRef.exercises = [];
+  const machineSteps = logRef.exercises.reduce(
+    (s, ex) => s + Math.max(0, Math.round(Number(ex && ex.autoSteps) || 0)),
+    0
+  );
+  if (logRef.manualSteps === undefined || logRef.manualSteps === null) {
+    const existingTotal = Math.max(0, Math.round(Number(logRef.steps) || 0));
+    logRef.manualSteps = Math.max(0, existingTotal - machineSteps);
+  } else {
+    logRef.manualSteps = Math.max(0, Math.round(Number(logRef.manualSteps) || 0));
+  }
+  logRef.steps = logRef.manualSteps + machineSteps;
+  return logRef.steps;
+}
+
 function applyWeightUpdate(users, email, newWeight, recalcTargets = true) {
   const user = users[email];
   if (!user || !user.profile) return;
@@ -163,11 +186,15 @@ function ensureUserFitoraId(users, email) {
 
 function buildPublicSquadSnapshot(email, userObj) {
   const p = (userObj && userObj.profile) || {};
+  const weightKg = Number(p.weight) || 70;
   const today = getTodayKey();
-  const log = (userObj && userObj.logs && userObj.logs[today]) || { foods: [], exercises: [], waterMl: 0, steps: 0 };
-  const calBurned = Math.round((log.exercises || []).reduce((s, e) => s + Number(e.calories || 0), 0));
-  const calTaken = Math.round((log.foods || []).reduce((s, f) => s + Number(f.calories || 0), 0));
+  const rawLog = (userObj && userObj.logs && userObj.logs[today]) || { foods: [], exercises: [], waterMl: 0, steps: 0 };
+  const log = normalizeDayLog(rawLog);
+  const exCalBurned = Math.round((log.exercises || []).reduce((s, e) => s + Number(e.calories || 0), 0));
   const steps = Number(log.steps) || 0;
+  const stepCalBurned = calcStepCalories(steps, weightKg);
+  const calBurned = exCalBurned + stepCalBurned;
+  const calTaken = Math.round((log.foods || []).reduce((s, f) => s + Number(f.calories || 0), 0));
   const workouts = (log.exercises || []).length;
   const inRange = calTaken >= (p.minCal || 0) && calTaken <= (p.maxCal || 99999);
 
@@ -176,10 +203,14 @@ function buildPublicSquadSnapshot(email, userObj) {
   let improvement = Math.round(calBurned + steps * 0.02);
   if (prevKeys.length) {
     const avgPrevBurn =
-      prevKeys.reduce((s, k) => s + (logs[k].exercises || []).reduce((a, e) => a + Number(e.calories || 0), 0), 0) /
-      prevKeys.length;
+      prevKeys.reduce((s, k) => {
+        const dLog = normalizeDayLog(logs[k]);
+        const dEx = (dLog.exercises || []).reduce((a, e) => a + Number(e.calories || 0), 0);
+        const dStepCal = calcStepCalories(dLog.steps, weightKg);
+        return s + dEx + dStepCal;
+      }, 0) / prevKeys.length;
     const avgPrevSteps =
-      prevKeys.reduce((s, k) => s + Number(logs[k].steps || 0), 0) / prevKeys.length;
+      prevKeys.reduce((s, k) => s + Number(normalizeDayLog(logs[k]).steps || 0), 0) / prevKeys.length;
     improvement = Math.round((calBurned - avgPrevBurn) + (steps - avgPrevSteps) * 0.02);
   }
 
@@ -552,18 +583,17 @@ function computeUserBadges(userObj) {
   let activeLoggedDays = 0;
 
   Object.keys(logs).forEach((k) => {
-    const d = logs[k] || {};
+    const d = normalizeDayLog(logs[k]);
     const taken = (d.foods || []).reduce((s, f) => s + Number(f.calories || 0), 0);
     const prot = (d.foods || []).reduce((s, f) => s + Number(f.protein || 0), 0);
     const lost = (d.exercises || []).reduce((s, e) => s + Number(e.calories || 0), 0);
-    const net = taken - lost;
     const water = Number(d.waterMl) || 0;
     const steps = Number(d.steps) || 0;
     const hasWorkout = (d.exercises || []).length > 0;
 
     if (taken > 0 || lost > 0 || water > 0 || steps > 0) activeLoggedDays++;
 
-    const calOk = taken > 0 && net >= minCal && net <= maxCal;
+    const calOk = taken > 0 && taken >= minCal && taken <= maxCal;
     const waterOk = water >= waterTarget;
     const stepOk = steps >= stepsTarget;
     const protOk = prot >= proteinTarget;
@@ -1095,7 +1125,7 @@ function normalizeDayLog(rawLog) {
   if (!Array.isArray(src.foods)) src.foods = [];
   if (!Array.isArray(src.exercises)) src.exercises = [];
   src.waterMl = Number(src.waterMl) || 0;
-  src.steps = Number(src.steps) || 0;
+  syncLogStepTotals(src);
   return src;
 }
 
@@ -1105,7 +1135,7 @@ function getLogForDate(users, email, dateKey, createIfMissing = true) {
   }
   if (!users[email].logs[dateKey]) {
     if (!createIfMissing) return { key: dateKey, log: null };
-    users[email].logs[dateKey] = { foods: [], exercises: [], waterMl: 0, steps: 0 };
+    users[email].logs[dateKey] = { foods: [], exercises: [], waterMl: 0, manualSteps: 0, steps: 0 };
     saveAllUsers(users);
   }
   const logRef = normalizeDayLog(users[email].logs[dateKey]);
@@ -1263,9 +1293,9 @@ if (todayDateEl) {
     const waterMl = Number(log.waterMl) || 0;
     const stepsCount = Number(log.steps) || 0;
 
-    const stepCalLost = Math.round(stepsCount * 0.04 * (weightKg / 70));
+    const stepCalLost = calcStepCalories(stepsCount, weightKg);
     const calLost = exerciseCalLost + stepCalLost;
-    const netCal = calTaken - calLost;
+    const netBalance = calTaken - calLost;
 
     if (checkCelebrations) {
       if (waterMl >= waterTarget) {
@@ -1277,8 +1307,8 @@ if (todayDateEl) {
       if (proteinTaken >= proteinTarget) {
         triggerGoalCelebration("protein", "🥩 Protein Target Hit!", `You reached ${Math.round(proteinTaken)}g / ${proteinTarget}g protein today!`);
       }
-      if (calTaken > 0 && netCal >= minCal && netCal <= maxCal) {
-        triggerGoalCelebration("calories", "🎯 Calorie Range Achieved!", `Your net calories (${Math.round(netCal)} kcal) are right inside your ${minCal}–${maxCal} kcal goal!`);
+      if (calTaken > 0 && calTaken >= minCal && calTaken <= maxCal) {
+        triggerGoalCelebration("calories", "🎯 Calorie Range Achieved!", `Your calorie intake (${Math.round(calTaken)} kcal) is right inside your ${minCal}–${maxCal} kcal goal!`);
       }
     }
 
@@ -1308,17 +1338,17 @@ if (todayDateEl) {
     setCycleClass("cycle-step-recover", recoverDone);
     setCycleClass("cycle-step-levelup", levelUpDone);
 
-    const diffFromTdee = netCal - tdee;
-    const fatGrams = Math.round(Math.abs(diffFromTdee) / 7.7);
+    const totalDeficit = (tdee - calTaken) + calLost;
+    const fatGrams = Math.round(Math.abs(totalDeficit) / 7.7);
     const fatEl = document.getElementById("fat-change");
     const fatSubEl = document.getElementById("fat-subtext");
 
     if (fatEl && fatSubEl) {
-      if (diffFromTdee < -30) {
+      if (totalDeficit > 30) {
         fatEl.textContent = `-${fatGrams} g`;
         fatEl.className = "kpi-value green";
         fatSubEl.textContent = "est. fat burned";
-      } else if (diffFromTdee > 30) {
+      } else if (totalDeficit < -30) {
         fatEl.textContent = `+${fatGrams} g`;
         fatEl.className = "kpi-value red";
         fatSubEl.textContent = "est. fat gained";
@@ -1334,36 +1364,36 @@ if (todayDateEl) {
     const calNetEl = document.getElementById("cal-net");
     if (calTakenEl) calTakenEl.textContent = Math.round(calTaken);
     if (calLostEl) calLostEl.textContent = Math.round(calLost);
-    if (calNetEl) calNetEl.textContent = Math.round(netCal);
+    if (calNetEl) calNetEl.textContent = Math.round(netBalance);
 
     const rangeEl = document.getElementById("range-text");
     if (rangeEl) rangeEl.textContent = `${minCal} – ${maxCal} kcal`;
 
-    const pct = maxCal > 0 ? Math.min(100, Math.max(0, (netCal / maxCal) * 100)) : 0;
+    const pct = maxCal > 0 ? Math.min(100, Math.max(0, (calTaken / maxCal) * 100)) : 0;
     const bar = document.getElementById("cal-progress-bar");
     const pill = document.getElementById("status-pill");
     const statusMsg = document.getElementById("cal-status-msg");
     if (bar) bar.style.width = `${pct}%`;
 
-    if (netCal > maxCal) {
-      const overBy = Math.round(netCal - maxCal);
+    if (calTaken > maxCal) {
+      const overBy = Math.round(calTaken - maxCal);
       if (bar) bar.style.backgroundColor = "#dc2626";
       if (pill) {
         pill.textContent = "Overflowing!";
         pill.className = "status-pill status-over";
       }
-      if (statusMsg) statusMsg.textContent = `Over your daily limit by ${overBy} kcal.`;
+      if (statusMsg) statusMsg.textContent = `Intake is over your daily limit by ${overBy} kcal.`;
       if (autoCheckPopup && canShowTimedReminder("overflow")) {
-        showPopup("Calorie Overflow Warning", `Your calories are overflowing by ${overBy} kcal today!`);
+        showPopup("Calorie Overflow Warning", `Your calorie intake is over by ${overBy} kcal today!`);
       }
-    } else if (netCal < minCal) {
-      const shortBy = Math.round(minCal - netCal);
+    } else if (calTaken < minCal) {
+      const shortBy = Math.round(minCal - calTaken);
       if (bar) bar.style.backgroundColor = "#f59e0b";
       if (pill) {
         pill.textContent = "Low Intake";
         pill.className = "status-pill status-low";
       }
-      if (statusMsg) statusMsg.textContent = `Need ${shortBy} more kcal before midnight.`;
+      if (statusMsg) statusMsg.textContent = `Need ${shortBy} more kcal intake before midnight.`;
       if (autoCheckPopup && new Date().getHours() >= 18 && canShowTimedReminder("low")) {
         showPopup("Low Calorie Reminder", `Your calorie intake is low. Go for ${shortBy} more kcal before midnight.`);
       }
@@ -1373,7 +1403,7 @@ if (todayDateEl) {
         pill.textContent = "In Target Range";
         pill.className = "status-pill status-good";
       }
-      if (statusMsg) statusMsg.textContent = "Great job! You are right inside your Fitora target range.";
+      if (statusMsg) statusMsg.textContent = "Great job! Your calorie intake is right inside your Fitora target range.";
     }
 
     const protTextEl = document.getElementById("protein-text");
@@ -1456,7 +1486,13 @@ if (todayDateEl) {
   function setSteps(newVal) {
     const freshUsers = getAllUsers();
     const { log } = getTodayLog(freshUsers, activeUser);
-    log.steps = Math.max(0, Math.round(Number(newVal) || 0));
+    const machineSteps = (log.exercises || []).reduce(
+      (s, ex) => s + Math.max(0, Math.round(Number(ex && ex.autoSteps) || 0)),
+      0
+    );
+    const targetTotal = Math.max(0, Math.round(Number(newVal) || 0));
+    log.manualSteps = Math.max(0, targetTotal - machineSteps);
+    syncLogStepTotals(log);
     freshUsers[activeUser].logs[getTodayKey()] = log;
     saveAllUsers(freshUsers);
     renderDashboard(false, true);
@@ -1467,7 +1503,11 @@ if (todayDateEl) {
     lastStepsAdded = Math.round(delta);
     const freshUsers = getAllUsers();
     const { log } = getTodayLog(freshUsers, activeUser);
-    setSteps((Number(log.steps) || 0) + lastStepsAdded);
+    log.manualSteps = Math.max(0, (Number(log.manualSteps) || 0) + lastStepsAdded);
+    syncLogStepTotals(log);
+    freshUsers[activeUser].logs[getTodayKey()] = log;
+    saveAllUsers(freshUsers);
+    renderDashboard(false, true);
   }
 
   if (stepsSlider) {
@@ -1495,15 +1535,27 @@ if (todayDateEl) {
       if (lastStepsAdded !== 0) {
         const freshUsers = getAllUsers();
         const { log } = getTodayLog(freshUsers, activeUser);
-        setSteps((Number(log.steps) || 0) - lastStepsAdded);
+        log.manualSteps = Math.max(0, (Number(log.manualSteps) || 0) - lastStepsAdded);
+        syncLogStepTotals(log);
+        freshUsers[activeUser].logs[getTodayKey()] = log;
+        saveAllUsers(freshUsers);
         lastStepsAdded = 0;
+        renderDashboard(false, true);
       }
     });
   }
 
   const stepsResetBtn = document.getElementById("steps-reset-btn");
   if (stepsResetBtn) {
-    stepsResetBtn.addEventListener("click", () => setSteps(0));
+    stepsResetBtn.addEventListener("click", () => {
+      const freshUsers = getAllUsers();
+      const { log } = getTodayLog(freshUsers, activeUser);
+      log.manualSteps = 0;
+      syncLogStepTotals(log);
+      freshUsers[activeUser].logs[getTodayKey()] = log;
+      saveAllUsers(freshUsers);
+      renderDashboard(false, true);
+    });
   }
 
   const checkAlertBtn = document.getElementById("check-alert-btn");
@@ -1512,26 +1564,20 @@ if (todayDateEl) {
       const freshUsers = getAllUsers();
       const p = freshUsers[activeUser].profile;
       const { log } = getTodayLog(freshUsers, activeUser);
-      const weightKg = Number(p.weight) || 70;
       const minCal = Number(p.minCal) || 1400;
       const maxCal = Number(p.maxCal) || 2200;
-      const stepCalLost = Math.round((Number(log.steps) || 0) * 0.04 * (weightKg / 70));
-      const calLost =
-        log.exercises.reduce((s, i) => s + (Number(i && i.calories) || 0), 0) + stepCalLost;
-      const netCal =
-        log.foods.reduce((s, i) => s + (Number(i && i.calories) || 0), 0) - calLost;
+      const calTaken = log.foods.reduce((s, i) => s + (Number(i && i.calories) || 0), 0);
 
-      if (netCal > maxCal) {
-        showPopup("Calorie Overflow Warning", `You are ${Math.round(netCal - maxCal)} kcal over your daily limit!`);
-      } else if (netCal < minCal) {
-        showPopup("Low Calorie Reminder", `Your calorie intake is low. Go for ${Math.round(minCal - netCal)} more kcal before midnight!`);
+      if (calTaken > maxCal) {
+        showPopup("Calorie Overflow Warning", `Your calorie intake is over by ${Math.round(calTaken - maxCal)} kcal today!`);
+      } else if (calTaken < minCal) {
+        showPopup("Low Calorie Reminder", `Your calorie intake is low. Go for ${Math.round(minCal - calTaken)} more kcal before midnight!`);
       } else {
-        showPopup("On Track!", `Great job! Your net calories (${Math.round(netCal)} kcal) are inside your Fitora target range.`);
+        showPopup("On Track!", `Great job! Your calorie intake (${Math.round(calTaken)} kcal) is inside your Fitora target range.`);
       }
     });
   }
 
-  // Avatar Click -> Profile & Cloud Scan Modal
   const syncModal = document.getElementById("cloud-sync-modal");
   const avatarTrigger = document.getElementById("user-avatar-display");
   if (syncModal) {
@@ -1627,7 +1673,6 @@ if (todayDateEl) {
     }
   }
 
-  // Private Weekly / Monthly Weight Check-In Modal
   const checkinModal = document.getElementById("weight-checkin-modal");
   const checkinForm = document.getElementById("weight-checkin-form");
   const checkinFreqEl = document.getElementById("checkin-freq");
@@ -2184,6 +2229,79 @@ if (exSearchInput) {
   const customExCalEl = document.getElementById("custom-ex-cal");
 
   let selectedEx = null;
+  let sharedExercisesCache = [];
+
+  function normalizeExDedupeKey(name) {
+    return String(name || "")
+      .toLowerCase()
+      .replace(/\([^)]*\)/g, " ")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  }
+
+  function loadSharedExercisesLocal() {
+    try {
+      const raw = JSON.parse(localStorage.getItem("fitora_shared_exercises_cache") || "[]");
+      return Array.isArray(raw) ? raw : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveSharedExercisesLocal(arr) {
+    localStorage.setItem("fitora_shared_exercises_cache", JSON.stringify(arr));
+  }
+
+  function isExerciseAlreadyKnown(name) {
+    const targetKey = normalizeExDedupeKey(name);
+    if (!targetKey) return true;
+    const inBase = (typeof EXERCISE_DB !== "undefined" && Array.isArray(EXERCISE_DB) ? EXERCISE_DB : []).some(
+      (ex) => normalizeExDedupeKey(ex.name) === targetKey
+    );
+    if (inBase) return true;
+    const sharedList = sharedExercisesCache.length ? sharedExercisesCache : loadSharedExercisesLocal();
+    return sharedList.some((ex) => normalizeExDedupeKey(ex.name) === targetKey);
+  }
+
+  async function pushSharedExerciseToCloud(exObj) {
+    const dbUrl = getCloudDbUrl();
+    if (!dbUrl || !exObj || !exObj.name) return;
+    const key = normalizeExDedupeKey(exObj.name).replace(/\s+/g, "_") || "exercise_item";
+    const payload = {
+      name: exObj.name.trim(),
+      category: exObj.category || "Shared",
+      met: Number(exObj.met) || 5.0,
+      impact: exObj.impact || "Full Body",
+      sharedBy: activeUser || "fitora-user",
+      updatedAt: Date.now()
+    };
+    try {
+      await fetch(`${dbUrl}/fitora_shared_exercises/${encodeURIComponent(key)}.json`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+    } catch (e) {}
+  }
+
+  async function pullSharedExercisesFromCloud() {
+    const dbUrl = getCloudDbUrl();
+    if (!dbUrl) return [];
+    try {
+      const res = await fetch(`${dbUrl}/fitora_shared_exercises.json`);
+      if (!res.ok) return [];
+      const data = await res.json();
+      if (!data || typeof data !== "object") return [];
+      const list = Object.values(data)
+        .filter((item) => item && item.name)
+        .sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
+      sharedExercisesCache = list;
+      saveSharedExercisesLocal(list);
+      return list;
+    } catch (e) {
+      return [];
+    }
+  }
 
   function calcBurn(met, mins) {
     const weightKg = getActiveUserWeight();
@@ -2457,6 +2575,8 @@ if (exSearchInput) {
       const freshUsers = getAllUsers();
       const { log } = getTodayLog(freshUsers, activeUser);
 
+      // Preserve existing manual steps and add machine steps cleanly on top
+      syncLogStepTotals(log);
       log.exercises.push({
         name: label,
         minutes: mins,
@@ -2465,10 +2585,7 @@ if (exSearchInput) {
         notes: `${stats.distanceKm.toFixed(2)} km${stats.steps > 0 ? ` • +${stats.steps.toLocaleString()} steps synced` : ""}`,
         autoSteps: stats.steps,
       });
-
-      if (stats.steps > 0) {
-        log.steps = (Number(log.steps) || 0) + stats.steps;
-      }
+      syncLogStepTotals(log);
 
       freshUsers[activeUser].logs[getTodayKey()] = log;
       saveAllUsers(freshUsers);
@@ -2486,8 +2603,29 @@ if (exSearchInput) {
 
   function getCombinedExDB() {
     const freshUsers = getAllUsers();
-    const savedCustom = (freshUsers[activeUser] && freshUsers[activeUser].customExercises) || [];
-    return [...savedCustom, ...(typeof EXERCISE_DB !== "undefined" ? EXERCISE_DB : [])];
+    const savedCustom = ((freshUsers[activeUser] && freshUsers[activeUser].customExercises) || []).map((ex) => ({
+      ...ex,
+      sourceTag: "Personal"
+    }));
+    const sharedList = (sharedExercisesCache.length ? sharedExercisesCache : loadSharedExercisesLocal()).map((ex) => ({
+      ...ex,
+      sourceTag: "Shared"
+    }));
+    const baseDb = (typeof EXERCISE_DB !== "undefined" && Array.isArray(EXERCISE_DB) ? EXERCISE_DB : []).map((ex) => ({
+      ...ex,
+      sourceTag: ""
+    }));
+
+    const seenNames = new Set();
+    const merged = [];
+    [...savedCustom, ...sharedList, ...baseDb].forEach((ex) => {
+      const key = normalizeExDedupeKey(ex.name);
+      if (key && !seenNames.has(key)) {
+        seenNames.add(key);
+        merged.push(ex);
+      }
+    });
+    return merged;
   }
 
   function renderExResults(filterText = "") {
@@ -2498,7 +2636,7 @@ if (exSearchInput) {
           (ex) =>
             ex.name.toLowerCase().includes(query) ||
             ex.impact.toLowerCase().includes(query) ||
-            ex.category.toLowerCase().includes(query)
+            (ex.category && ex.category.toLowerCase().includes(query))
         )
       : allEx.slice(0, 12);
 
@@ -2510,10 +2648,11 @@ if (exSearchInput) {
 
     filtered.forEach((item) => {
       const est30 = calcBurn(item.met, 30);
+      const sharedTag = item.sourceTag === "Shared" ? `<span class="shared-tag">Shared</span>` : "";
       const card = document.createElement("div");
       card.className = "food-result-item";
       card.innerHTML = `
-        <div class="food-result-title">${item.name} <span class="meal-tag" style="margin-left: 4px;">${item.category}</span></div>
+        <div class="food-result-title">${item.name}${sharedTag} <span class="meal-tag" style="margin-left: 4px;">${item.category || "Workout"}</span></div>
         <div class="food-result-meta">
           <strong>Impacts:</strong> ${item.impact}  |  <strong>~${est30} kcal</strong> / 30 mins
         </div>
@@ -2526,7 +2665,7 @@ if (exSearchInput) {
   function selectExItem(item) {
     selectedEx = item;
     selectedNameEl.textContent = item.name;
-    selectedInfoEl.textContent = `Category: ${item.category} • Impacts: ${item.impact}`;
+    selectedInfoEl.textContent = `Category: ${item.category || "Workout"} • Impacts: ${item.impact}`;
     minsInput.value = 20;
     notesInput.value = "";
     resultsEl.style.display = "none";
@@ -2616,13 +2755,9 @@ if (exSearchInput) {
         const idx = Number(btn.dataset.index);
         const updatedUsers = getAllUsers();
         const { log: updatedLog } = getTodayLog(updatedUsers, activeUser);
-        const removed = updatedLog.exercises[idx];
-
-        if (removed && removed.autoSteps) {
-          updatedLog.steps = Math.max(0, (Number(updatedLog.steps) || 0) - Number(removed.autoSteps));
-        }
-
+        syncLogStepTotals(updatedLog);
         updatedLog.exercises.splice(idx, 1);
+        syncLogStepTotals(updatedLog);
         updatedUsers[activeUser].logs[getTodayKey()] = updatedLog;
         saveAllUsers(updatedUsers);
         renderExLog();
@@ -2660,7 +2795,7 @@ if (exSearchInput) {
   });
 
   if (customExFormEl) {
-    customExFormEl.addEventListener("submit", (e) => {
+    customExFormEl.addEventListener("submit", async (e) => {
       e.preventDefault();
       const weightKg = getActiveUserWeight();
       const name = document.getElementById("custom-ex-name").value.trim();
@@ -2674,21 +2809,44 @@ if (exSearchInput) {
       const { log } = getTodayLog(freshUsers, activeUser);
       log.exercises.push({ name, minutes: mins, calories, impact, notes: "" });
 
-      if (saveToDb) {
+      if (saveToDb && name) {
+        const inferredMet = Number(
+          Math.max(1.5, Math.min(18, calories / Math.max(1, weightKg * (mins / 60)))).toFixed(1)
+        );
+        const normKey = normalizeExDedupeKey(name);
+
         if (!Array.isArray(freshUsers[activeUser].customExercises)) {
           freshUsers[activeUser].customExercises = [];
         }
-        const exists = freshUsers[activeUser].customExercises.some(
-          (ex) => ex.name.toLowerCase() === name.toLowerCase()
+        const personalEntry = {
+          name,
+          category: "Custom",
+          met: inferredMet,
+          impact,
+        };
+        const pIdx = freshUsers[activeUser].customExercises.findIndex(
+          (ex) => normalizeExDedupeKey(ex.name) === normKey
         );
-        if (!exists) {
-          const inferredMet = Number((calories / (weightKg * (mins / 60))).toFixed(1));
-          freshUsers[activeUser].customExercises.unshift({
+        if (pIdx >= 0) {
+          freshUsers[activeUser].customExercises[pIdx] = personalEntry;
+        } else {
+          freshUsers[activeUser].customExercises.unshift(personalEntry);
+        }
+
+        if (!isExerciseAlreadyKnown(name)) {
+          const sharedItem = {
             name,
-            category: "Custom",
-            met: Math.max(1.5, inferredMet),
+            category: "Shared",
+            met: inferredMet,
             impact,
-          });
+            updatedAt: Date.now()
+          };
+          const existingShared = loadSharedExercisesLocal().filter(
+            (x) => normalizeExDedupeKey(x.name) !== normKey
+          );
+          sharedExercisesCache = [sharedItem, ...existingShared];
+          saveSharedExercisesLocal(sharedExercisesCache);
+          await pushSharedExerciseToCloud(sharedItem);
         }
       }
 
@@ -2702,8 +2860,12 @@ if (exSearchInput) {
     });
   }
 
+  sharedExercisesCache = loadSharedExercisesLocal();
   renderExResults("");
   renderExLog();
+  pullSharedExercisesFromCloud().then(() => {
+    if (!selectedEx) renderExResults(exSearchInput.value);
+  });
 
   const urlParams = new URLSearchParams(window.location.search);
   const targetMachine = urlParams.get("machine");
@@ -2741,6 +2903,11 @@ if (weekStripEl) {
     const p = user.profile;
     const logs = user.logs || {};
     const weightKg = Number(p.weight) || 70;
+    const minCal = Number(p.minCal) || 1400;
+    const maxCal = Number(p.maxCal) || 2200;
+    const proteinTarget = Number(p.proteinTarget) || 100;
+    const waterTarget = Number(p.waterTarget) || 2500;
+    const stepsTarget = Number(p.stepsTarget) || 8000;
 
     const endKey = shiftDateKey(getTodayKey(), weekOffset * 7);
     const days = [];
@@ -2754,34 +2921,45 @@ if (weekStripEl) {
 
     document.getElementById("week-range-label").textContent = `${days[0]} to ${days[6]}`;
 
-    let sumNet = 0, activeDays = 0, sumBurned = 0, sumSteps = 0, sumWater = 0;
+    let sumTaken = 0, activeDays = 0, sumBurned = 0, sumSteps = 0, sumWater = 0;
     weekStripEl.innerHTML = "";
 
     days.forEach((dKey) => {
-      const dLog = logs[dKey];
+      const dLog = logs[dKey] ? normalizeDayLog(logs[dKey]) : null;
       const taken = dLog ? (dLog.foods || []).reduce((s, f) => s + Number(f.calories), 0) : 0;
+      const prot = dLog ? (dLog.foods || []).reduce((s, f) => s + Number(f.protein), 0) : 0;
       const exLost = dLog ? (dLog.exercises || []).reduce((s, e) => s + Number(e.calories), 0) : 0;
       const steps = dLog ? Number(dLog.steps || 0) : 0;
-      const stepBurn = Math.round(steps * 0.04 * (weightKg / 70));
+      const stepBurn = calcStepCalories(steps, weightKg);
       const lost = exLost + stepBurn;
-      const net = taken - lost;
       const water = dLog ? Number(dLog.waterMl || 0) : 0;
 
       if (dLog && (taken > 0 || lost > 0 || steps > 0 || water > 0)) {
         activeDays++;
-        sumNet += net;
+        sumTaken += taken;
         sumBurned += lost;
         sumSteps += steps;
         sumWater += water;
       }
 
+      // Combined 4-pillar ring: Calories + Protein + Water + Steps
       let ringColor = "#cbd5e1";
       let ringDeg = 0;
-      if (taken > 0 || lost > 0) {
-        ringDeg = Math.min(360, Math.max(20, (net / p.maxCal) * 360));
-        if (net > p.maxCal) ringColor = "#dc2626";
-        else if (net < p.minCal) ringColor = "#f59e0b";
-        else ringColor = "#16a34a";
+      if (taken > 0 || prot > 0 || water > 0 || steps > 0 || lost > 0) {
+        const calRatio = minCal > 0 ? Math.min(1, taken / minCal) : 1;
+        const protRatio = proteinTarget > 0 ? Math.min(1, prot / proteinTarget) : 1;
+        const waterRatio = waterTarget > 0 ? Math.min(1, water / waterTarget) : 1;
+        const stepRatio = stepsTarget > 0 ? Math.min(1, steps / stepsTarget) : 1;
+        const combinedRatio = (calRatio + protRatio + waterRatio + stepRatio) / 4;
+
+        ringDeg = Math.min(360, Math.max(24, Math.round(combinedRatio * 360)));
+        if (taken > maxCal) {
+          ringColor = "#dc2626";
+        } else if (combinedRatio >= 0.95) {
+          ringColor = "#16a34a";
+        } else {
+          ringColor = "#f59e0b";
+        }
       }
 
       const [y, m, d] = dKey.split("-").map(Number);
@@ -2802,7 +2980,7 @@ if (weekStripEl) {
       weekStripEl.appendChild(card);
     });
 
-    document.getElementById("wk-avg-cal").textContent = activeDays ? Math.round(sumNet / activeDays) : 0;
+    document.getElementById("wk-avg-cal").textContent = activeDays ? Math.round(sumTaken / activeDays) : 0;
     document.getElementById("wk-total-burned").textContent = Math.round(sumBurned);
     document.getElementById("wk-total-steps").textContent = sumSteps.toLocaleString();
     document.getElementById("wk-total-water").textContent = `${(sumWater / 1000).toFixed(1)} L`;
@@ -2810,7 +2988,7 @@ if (weekStripEl) {
     renderDayDetail(logs[selectedDayKey], selectedDayKey, p);
   }
 
-  function renderDayDetail(dLog, dateKey, p) {
+  function renderDayDetail(rawDLog, dateKey, p) {
     const isToday = dateKey === getTodayKey();
     const isYesterday = dateKey === shiftDateKey(getTodayKey(), -1);
     const labelSuffix = isToday ? " (Today)" : isYesterday ? " (Yesterday)" : "";
@@ -2821,6 +2999,7 @@ if (weekStripEl) {
     const foodsList = document.getElementById("sum-foods-list");
     const exList = document.getElementById("sum-exercises-list");
 
+    const dLog = rawDLog ? normalizeDayLog(rawDLog) : null;
     if (!dLog || ((dLog.foods || []).length === 0 && (dLog.exercises || []).length === 0 && !dLog.waterMl && !dLog.steps)) {
       pill.textContent = "No Data";
       pill.className = "status-pill";
@@ -2841,7 +3020,7 @@ if (weekStripEl) {
     const prot = (dLog.foods || []).reduce((s, f) => s + Number(f.protein), 0);
     const exLost = (dLog.exercises || []).reduce((s, e) => s + Number(e.calories), 0);
     const stepsCount = Number(dLog.steps) || 0;
-    const stepBurn = Math.round(stepsCount * 0.04 * (weightKg / 70));
+    const stepBurn = calcStepCalories(stepsCount, weightKg);
     const lost = exLost + stepBurn;
     const net = taken - lost;
 
@@ -2852,20 +3031,25 @@ if (weekStripEl) {
     document.getElementById("sum-water").textContent = `${((Number(dLog.waterMl) || 0) / 1000).toFixed(2)} L`;
     document.getElementById("sum-steps").textContent = stepsCount.toLocaleString();
 
-    if (net < p.minCal) {
-      const shortage = Math.round(p.minCal - net);
-      pill.textContent = "Shortage";
-      pill.className = "status-pill status-low";
-      verdictBox.innerHTML = `<strong>Calorie Shortage:</strong> You were <strong>${shortage} kcal below</strong> your minimum target (${p.minCal} kcal).`;
-    } else if (net > p.maxCal) {
-      const overflow = Math.round(net - p.maxCal);
+    const waterHit = (Number(dLog.waterMl) || 0) >= (Number(p.waterTarget) || 2500);
+    const stepsHit = stepsCount >= (Number(p.stepsTarget) || 8000);
+    const protHit = prot >= (Number(p.proteinTarget) || 100);
+    const calHit = taken >= (Number(p.minCal) || 1400) && taken <= (Number(p.maxCal) || 2200);
+    const pillarsDone = [calHit, protHit, waterHit, stepsHit].filter(Boolean).length;
+
+    if (taken > p.maxCal) {
+      const overflow = Math.round(taken - p.maxCal);
       pill.textContent = "Overflow";
       pill.className = "status-pill status-over";
-      verdictBox.innerHTML = `<strong>Calorie Overflow:</strong> You exceeded your daily max (${p.maxCal} kcal) by <strong>${overflow} kcal</strong>.`;
-    } else {
-      pill.textContent = "Target Hit!";
+      verdictBox.innerHTML = `<strong>Intake Overflow:</strong> You exceeded your daily max intake (${p.maxCal} kcal) by <strong>${overflow} kcal</strong> (${pillarsDone}/4 goals hit).`;
+    } else if (pillarsDone === 4) {
+      pill.textContent = "4/4 Goals Hit!";
       pill.className = "status-pill status-good";
-      verdictBox.innerHTML = `<strong>Great Consistency:</strong> Your net calories (${Math.round(net)} kcal) stayed right inside your ${p.minCal}–${p.maxCal} kcal goal range.`;
+      verdictBox.innerHTML = `<strong>Full Cycle Complete:</strong> Calories (${Math.round(taken)} kcal), Protein, Water, and Steps all hit their daily targets!`;
+    } else {
+      pill.textContent = `${pillarsDone}/4 Goals Hit`;
+      pill.className = "status-pill status-low";
+      verdictBox.innerHTML = `<strong>Daily Progress (${pillarsDone}/4 Goals):</strong> Calories ${calHit ? "✓" : "○"} • Protein ${protHit ? "✓" : "○"} • Water ${waterHit ? "✓" : "○"} • Steps ${stepsHit ? "✓" : "○"}.`;
     }
 
     if ((dLog.foods || []).length === 0) {
@@ -3626,17 +3810,21 @@ if (leaderboardListEl) {
     });
   }
 
-  function computeImprovementScore(userObj, todayKey, todayBurned, todaySteps) {
+  function computeImprovementScore(userObj, todayKey, todayBurned, todaySteps, weightKg) {
     const logs = userObj.logs || {};
     const prevKeys = Object.keys(logs).filter((k) => k < todayKey).sort().slice(-7);
     if (!prevKeys.length) {
       return Math.round(todayBurned + todaySteps * 0.02);
     }
     const avgPrevBurn =
-      prevKeys.reduce((s, k) => s + (logs[k].exercises || []).reduce((a, e) => a + Number(e.calories || 0), 0), 0) /
-      prevKeys.length;
+      prevKeys.reduce((s, k) => {
+        const dLog = normalizeDayLog(logs[k]);
+        const dEx = (dLog.exercises || []).reduce((a, e) => a + Number(e.calories || 0), 0);
+        const dStepCal = calcStepCalories(dLog.steps, weightKg);
+        return s + dEx + dStepCal;
+      }, 0) / prevKeys.length;
     const avgPrevSteps =
-      prevKeys.reduce((s, k) => s + Number(logs[k].steps || 0), 0) / prevKeys.length;
+      prevKeys.reduce((s, k) => s + Number(normalizeDayLog(logs[k]).steps || 0), 0) / prevKeys.length;
 
     return Math.round((todayBurned - avgPrevBurn) + (todaySteps - avgPrevSteps) * 0.02);
   }
@@ -3644,14 +3832,17 @@ if (leaderboardListEl) {
   function getMyComparisonStats() {
     const freshUsers = getAllUsers();
     const ffiId = ensureUserFitoraId(freshUsers, activeUser);
-    const p = freshUsers[activeUser].profile || { name: "You", avatar: "🏋️", photo: "", goal: "loss", minCal: 1500, maxCal: 2200 };
+    const p = freshUsers[activeUser].profile || { name: "You", avatar: "🏋️", photo: "", goal: "loss", minCal: 1500, maxCal: 2200, weight: 70 };
+    const weightKg = Number(p.weight) || 70;
     const { key, log } = getTodayLog(freshUsers, activeUser);
-    const calBurned = Math.round((log.exercises || []).reduce((s, e) => s + Number(e.calories), 0));
-    const calTaken = Math.round((log.foods || []).reduce((s, f) => s + Number(f.calories), 0));
+    const exBurned = Math.round((log.exercises || []).reduce((s, e) => s + Number(e.calories), 0));
     const steps = Number(log.steps) || 0;
+    const stepBurned = calcStepCalories(steps, weightKg);
+    const calBurned = exBurned + stepBurned;
+    const calTaken = Math.round((log.foods || []).reduce((s, f) => s + Number(f.calories), 0));
     const workouts = (log.exercises || []).length;
     const inRange = calTaken >= (p.minCal || 0) && calTaken <= (p.maxCal || 99999);
-    const improvement = computeImprovementScore(freshUsers[activeUser], key, calBurned, steps);
+    const improvement = computeImprovementScore(freshUsers[activeUser], key, calBurned, steps, weightKg);
     const earnedBadges = computeUserBadges(freshUsers[activeUser])
       .filter((b) => b.unlocked)
       .map((b) => `${b.icon} ${b.title}`);
