@@ -1685,12 +1685,27 @@ if (foodSearchInput) {
   let selectedFood = null;
   let sharedFoodsCache = [];
 
+  function showResultsList() {
+    if (!resultsEl) return;
+    resultsEl.style.display = "flex";
+    resultsEl.style.flexDirection = "column";
+    resultsEl.style.gap = "8px";
+  }
+
   function normalizeMeasureUnit(unit) {
     return String(unit || "g").toLowerCase() === "ml" ? "ml" : "g";
   }
 
+  function normalizeFoodDedupeKey(name) {
+    return String(name || "")
+      .toLowerCase()
+      .replace(/\([^)]*\)/g, " ")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  }
+
   function makeSharedFoodKey(name, measureUnit = "g") {
-    const clean = `${String(name || "").trim().toLowerCase()}_${normalizeMeasureUnit(measureUnit)}`;
+    const clean = `${normalizeFoodDedupeKey(name)}_${normalizeMeasureUnit(measureUnit)}`;
     return clean.replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "food_item";
   }
 
@@ -1774,8 +1789,9 @@ if (foodSearchInput) {
     const merged = [];
     [...savedCustom, ...sharedList, ...baseDb].forEach((item) => {
       const mUnit = normalizeMeasureUnit(item.measureUnit);
-      const dedupeKey = `${String(item.name || "").trim().toLowerCase()}_${mUnit}`;
-      if (!seen.has(dedupeKey)) {
+      const normName = normalizeFoodDedupeKey(item.name);
+      const dedupeKey = `${normName}_${mUnit}`;
+      if (normName && !seen.has(dedupeKey)) {
         seen.add(dedupeKey);
         merged.push({ ...item, measureUnit: mUnit });
       }
@@ -1888,14 +1904,14 @@ if (foodSearchInput) {
   }
 
   foodSearchInput.addEventListener("input", () => {
-    resultsEl.style.display = "flex";
+    showResultsList();
     renderSearchResults(foodSearchInput.value);
   });
 
   clearSelectionBtn.addEventListener("click", () => {
     selectedFood = null;
     presetFoodForm.style.display = "none";
-    resultsEl.style.display = "flex";
+    showResultsList();
     foodSearchInput.focus();
   });
 
@@ -1988,7 +2004,7 @@ if (foodSearchInput) {
     selectedFood = null;
     presetFoodForm.style.display = "none";
     foodSearchInput.value = "";
-    resultsEl.style.display = "flex";
+    showResultsList();
     renderSearchResults("");
     renderFoodLog();
   });
@@ -2019,12 +2035,13 @@ if (foodSearchInput) {
     if (saveToDb) {
       const cal100 = Number(((calories / amount) * 100).toFixed(1));
       const protein100 = Number(((protein / amount) * 100).toFixed(1));
+      const newNormKey = normalizeFoodDedupeKey(name);
 
       if (!Array.isArray(freshUsers[activeUser].customFoods)) {
         freshUsers[activeUser].customFoods = [];
       }
       const exists = freshUsers[activeUser].customFoods.some(
-        (f) => f.name.toLowerCase() === name.toLowerCase() && normalizeMeasureUnit(f.measureUnit) === mUnit
+        (f) => normalizeFoodDedupeKey(f.name) === newNormKey && normalizeMeasureUnit(f.measureUnit) === mUnit
       );
       if (!exists) {
         freshUsers[activeUser].customFoods.unshift({
@@ -2065,6 +2082,7 @@ if (foodSearchInput) {
     renderFoodLog();
   });
 
+  showResultsList();
   sharedFoodsCache = loadSharedFoodsLocal();
   renderSearchResults("");
   renderFoodLog();
