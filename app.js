@@ -1704,9 +1704,8 @@ if (foodSearchInput) {
       .trim();
   }
 
-  function makeSharedFoodKey(name, measureUnit = "g") {
-    const clean = `${normalizeFoodDedupeKey(name)}_${normalizeMeasureUnit(measureUnit)}`;
-    return clean.replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "food_item";
+  function makeSharedFoodKey(name) {
+    return normalizeFoodDedupeKey(name).replace(/\s+/g, "_") || "food_item";
   }
 
   function loadSharedFoodsLocal() {
@@ -1722,11 +1721,24 @@ if (foodSearchInput) {
     localStorage.setItem("fitora_shared_foods_cache", JSON.stringify(arr));
   }
 
+  function isAlreadyInKnownCatalog(name) {
+    const targetKey = normalizeFoodDedupeKey(name);
+    if (!targetKey) return true;
+
+    const inBase = (typeof FOOD_DB !== "undefined" && Array.isArray(FOOD_DB) ? FOOD_DB : []).some(
+      (f) => normalizeFoodDedupeKey(f.name) === targetKey
+    );
+    if (inBase) return true;
+
+    const sharedList = sharedFoodsCache.length ? sharedFoodsCache : loadSharedFoodsLocal();
+    return sharedList.some((f) => normalizeFoodDedupeKey(f.name) === targetKey);
+  }
+
   async function pushSharedFoodToCloud(foodObj) {
     const dbUrl = getCloudDbUrl();
     if (!dbUrl || !foodObj || !foodObj.name) return;
     const mUnit = normalizeMeasureUnit(foodObj.measureUnit);
-    const key = makeSharedFoodKey(foodObj.name, mUnit);
+    const key = makeSharedFoodKey(foodObj.name);
     const payload = {
       name: foodObj.name.trim(),
       cal100: Number(foodObj.cal100) || 0,
@@ -1785,15 +1797,14 @@ if (foodSearchInput) {
       measureUnit: normalizeMeasureUnit(f.measureUnit)
     }));
 
-    const seen = new Set();
+    const seenNames = new Set();
     const merged = [];
+    // Personal first so the user's own custom version of an existing food wins over duplicates
     [...savedCustom, ...sharedList, ...baseDb].forEach((item) => {
-      const mUnit = normalizeMeasureUnit(item.measureUnit);
       const normName = normalizeFoodDedupeKey(item.name);
-      const dedupeKey = `${normName}_${mUnit}`;
-      if (normName && !seen.has(dedupeKey)) {
-        seen.add(dedupeKey);
-        merged.push({ ...item, measureUnit: mUnit });
+      if (normName && !seenNames.has(normName)) {
+        seenNames.add(normName);
+        merged.push({ ...item, measureUnit: normalizeMeasureUnit(item.measureUnit) });
       }
     });
     return merged;
@@ -2032,30 +2043,19 @@ if (foodSearchInput) {
     });
     freshUsers[activeUser].logs[getTodayKey()] = log;
 
-    if (saveToDb) {
+    if (saveToDb && name) {
       const cal100 = Number(((calories / amount) * 100).toFixed(1));
       const protein100 = Number(((protein / amount) * 100).toFixed(1));
       const newNormKey = normalizeFoodDedupeKey(name);
 
+      // Always save to the current user's personal customFoods so their own version stays private/personal
       if (!Array.isArray(freshUsers[activeUser].customFoods)) {
         freshUsers[activeUser].customFoods = [];
       }
-      const exists = freshUsers[activeUser].customFoods.some(
-        (f) => normalizeFoodDedupeKey(f.name) === newNormKey && normalizeMeasureUnit(f.measureUnit) === mUnit
+      const personalIdx = freshUsers[activeUser].customFoods.findIndex(
+        (f) => normalizeFoodDedupeKey(f.name) === newNormKey
       );
-      if (!exists) {
-        freshUsers[activeUser].customFoods.unshift({
-          name,
-          cal100,
-          protein100,
-          unitName: mUnit === "ml" ? "Milliliters" : "Servings",
-          servingGrams: amount,
-          measureUnit: mUnit,
-          defaultUnit: "grams",
-        });
-      }
-
-      const sharedItem = {
+      const personalEntry = {
         name,
         cal100,
         protein100,
@@ -2063,14 +2063,26 @@ if (foodSearchInput) {
         servingGrams: amount,
         measureUnit: mUnit,
         defaultUnit: "grams",
-        updatedAt: Date.now()
       };
-      const existingShared = loadSharedFoodsLocal().filter(
-        (x) => makeSharedFoodKey(x.name, x.measureUnit) !== makeSharedFoodKey(name, mUnit)
-      );
-      sharedFoodsCache = [sharedItem, ...existingShared];
-      saveSharedFoodsLocal(sharedFoodsCache);
-      await pushSharedFoodToCloud(sharedItem);
+      if (personalIdx >= 0) {
+        freshUsers[activeUser].customFoods[personalIdx] = personalEntry;
+      } else {
+        freshUsers[activeUser].customFoods.unshift(personalEntry);
+      }
+
+      // Only push to shared database if it is NOT already in FOOD_DB or fitora_shared_foods
+      if (!isAlreadyInKnownCatalog(name)) {
+        const sharedItem = {
+          ...personalEntry,
+          updatedAt: Date.now()
+        };
+        const existingShared = loadSharedFoodsLocal().filter(
+          (x) => normalizeFoodDedupeKey(x.name) !== newNormKey
+        );
+        sharedFoodsCache = [sharedItem, ...existingShared];
+        saveSharedFoodsLocal(sharedFoodsCache);
+        await pushSharedFoodToCloud(sharedItem);
+      }
     }
 
     saveAllUsers(freshUsers);
