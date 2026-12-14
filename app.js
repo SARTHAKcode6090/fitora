@@ -850,6 +850,15 @@ if (setupForm) {
   const removePhotoBtn = document.getElementById("remove-photo-btn");
   const setupAvatarPreview = document.getElementById("setup-avatar-preview");
 
+  // Ensure all 5 target fields remain freely editable by the user at all times
+  ["min-cal", "max-cal", "protein-target", "steps-target", "water-target"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.readOnly = false;
+      el.disabled = false;
+    }
+  });
+
   function refreshAvatarPreview() {
     renderAvatarInto(setupAvatarPreview, { photo: selectedPhoto, avatar: selectedAvatar });
     if (removePhotoBtn) removePhotoBtn.style.display = selectedPhoto ? "inline-block" : "none";
@@ -961,11 +970,11 @@ if (setupForm) {
     document.getElementById("height").value = p.height;
     document.getElementById("age").value = p.age;
     document.getElementById("gender").value = p.gender;
-    document.getElementById("min-cal").value = p.minCal;
-    document.getElementById("max-cal").value = p.maxCal;
-    document.getElementById("protein-target").value = p.proteinTarget;
-    document.getElementById("steps-target").value = p.stepsTarget;
-    document.getElementById("water-target").value = p.waterTarget;
+    if (p.minCal !== undefined) document.getElementById("min-cal").value = p.minCal;
+    if (p.maxCal !== undefined) document.getElementById("max-cal").value = p.maxCal;
+    if (p.proteinTarget !== undefined) document.getElementById("protein-target").value = p.proteinTarget;
+    if (p.stepsTarget !== undefined) document.getElementById("steps-target").value = p.stepsTarget;
+    if (p.waterTarget !== undefined) document.getElementById("water-target").value = p.waterTarget;
     updateWaterLiters();
     if (assumptionEl) {
       const info = getFitnessAssumption(p.weight, p.height, p.goal);
@@ -977,6 +986,7 @@ if (setupForm) {
 
   setupForm.addEventListener("submit", (e) => {
     e.preventDefault();
+    const freshUsers = getAllUsers();
     const nameInput = document.getElementById("user-name");
     const name = (nameInput ? nameInput.value : "").trim() || "Athlete";
     const weight = Number(document.getElementById("weight").value);
@@ -990,11 +1000,11 @@ if (setupForm) {
         : 10 * weight + 6.25 * height - 5 * age - 161;
     const tdee = Math.round(bmr * 1.45);
 
-    const existingP = (users[activeUser] && users[activeUser].profile) || {};
+    const existingP = (freshUsers[activeUser] && freshUsers[activeUser].profile) || {};
     const freq = existingP.weightCheckFreq || "weekly";
 
-    ensureUserFitoraId(users, activeUser);
-    users[activeUser].profile = {
+    ensureUserFitoraId(freshUsers, activeUser);
+    freshUsers[activeUser].profile = {
       name,
       avatar: selectedAvatar,
       photo: selectedPhoto,
@@ -1004,16 +1014,16 @@ if (setupForm) {
       age,
       gender,
       tdee,
-      minCal: Number(document.getElementById("min-cal").value),
-      maxCal: Number(document.getElementById("max-cal").value),
-      proteinTarget: Number(document.getElementById("protein-target").value),
-      stepsTarget: Number(document.getElementById("steps-target").value),
-      waterTarget: Number(document.getElementById("water-target").value),
+      minCal: Number(document.getElementById("min-cal").value) || 1800,
+      maxCal: Number(document.getElementById("max-cal").value) || 2200,
+      proteinTarget: Number(document.getElementById("protein-target").value) || 120,
+      stepsTarget: Number(document.getElementById("steps-target").value) || 10000,
+      waterTarget: Number(document.getElementById("water-target").value) || 3000,
       weightCheckFreq: freq,
       nextWeightCheckDate: existingP.nextWeightCheckDate || getDefaultNextCheckinDate(freq),
     };
 
-    saveAllUsers(users);
+    saveAllUsers(freshUsers);
     window.location.href = "home.html";
   });
 }
